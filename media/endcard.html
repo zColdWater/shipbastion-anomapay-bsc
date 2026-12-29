@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Closing card of the demo video</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; }
+      body {
+        height: 593px; padding: 0 92px; display: grid; grid-template-columns: 1fr 560px; gap: 64px; align-items: center;
+        background: #dfe5ec; color: #17204a; font: 18px/1.4 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+      }
+      h1 { margin-top: 20px; font-size: 46px; line-height: 1.08; letter-spacing: -0.02em; }
+      .lede { margin-top: 16px; color: #465077; }
+      .made { margin-top: 34px; font-size: 15px; color: #465077; }
+      .paper { background: #fff; border: 1px solid rgb(23 32 74 / 28%); padding: 22px 28px 14px; box-shadow: 7px 7px 0 -1px #fbeda6, 7px 7px 0 0 rgb(23 32 74 / 28%), 14px 14px 0 -1px #f9d5db, 14px 14px 0 0 rgb(23 32 74 / 28%); }
+      h2 { font-size: 24px; padding-bottom: 12px; border-bottom: 2px solid #17204a; }
+      dl > div { padding: 11px 0 10px; border-bottom: 1px solid rgb(23 32 74 / 20%); }
+      dl > div:last-child { border: 0; }
+      dt { font-size: 15px; color: #3d4770; }
+      dd { font-weight: 600; }
+      .no dd { color: #9c2413; }
+    </style>
+  </head>
+  <body>
+    <section>
+      <svg viewBox="0 0 28 28" width="64" height="64" aria-hidden="true">
+        <rect x="9" y="8" width="16" height="19" fill="#f7c6cf" stroke="currentColor" stroke-width="1.5" />
+        <rect x="6" y="4.5" width="16" height="19" fill="#fbe88a" stroke="currentColor" stroke-width="1.5" />
+        <rect x="3" y="1" width="16" height="19" fill="#fff" stroke="currentColor" stroke-width="1.5" />
+        <rect x="6" y="6" width="10" height="3" fill="currentColor" />
+        <rect x="6" y="12" width="6" height="3" fill="currentColor" />
+      </svg>
+      <h1>Private Invoice</h1>
+      <p class="lede">Get paid without publishing your income. Built on AnomaPay, for BNB Chain.</p>
+      <p class="made">Open source, MIT licence. Code, tests and this video were made with AI tools (Claude), directed by a human.</p>
+    </section>
+    <section class="paper">
+      <h2>Where it stands</h2>
+      <dl>
+        <div><dt>Building, signing and checking a payment with AnomaPay’s SDK</dt><dd>Works in the browser</dd></div>
+        <div><dt>Looking a payment up on BNB Chain</dt><dd>Works, live</dd></div>
+        <div id="own" class="no"><dt>Our own real payment in AnomaPay’s app</dt><dd>Not made yet</dd></div>
+        <div class="no"><dt>Sending a payment from our own code</dt><dd>Tested against a mock service only</dd></div>
+      </dl>
+    </section>
+    <script>
+      if (location.search === '?live') {
+        const own = document.getElementById('own');
+        own.className = '';
+        own.querySelector('dd').textContent = 'Made once. The demo’s footer links to it';
+      }
+    </script>
+  </body>
+</html>

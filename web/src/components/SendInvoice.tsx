@@ -1,0 +1,36 @@
+import { linkTo, type Invoice } from '../lib/invoice';
+import { invoiceContents } from './contents';
+import { InvoicePaper } from './InvoicePaper';
+import { CopyButton } from './ui';
+
+export function SendInvoice({ invoice }: { invoice: Invoice }) {
+  const link = linkTo('pay', invoice);
+  const practice = invoice.payTo.kind === 'practice';
+  return (
+    <div className="split">
+      <section>
+        <h1 tabIndex={-1}>Your invoice is ready</h1>
+        <p className="lede">
+          The whole invoice is inside this link. Anyone who has the link can read it, so send it straight to{' '}
+          {invoice.client}.
+        </p>
+        <div className="field">
+          <label htmlFor="link">Invoice link</label>
+          <input id="link" readOnly value={link} onFocus={(e) => e.target.select()} data-testid="invoice-link" />
+        </div>
+        <div className="actions">
+          <CopyButton text={link} label="Copy invoice link" className={practice ? 'btn' : 'btn primary'} />
+          <a className={practice ? 'btn primary' : 'btn'} href={link} data-testid="open-as-client">
+            {practice ? 'Open it as the client' : 'See what your client sees'}
+          </a>
+        </div>
+        {practice && (
+          <p className="hint">This is a practice invoice, so you can play the client yourself and pay it now.</p>
+        )}
+      </section>
+      <aside className="preview always">
+        <InvoicePaper contents={invoiceContents(invoice)} stamp={practice ? 'Practice' : undefined} />
+      </aside>
+    </div>
+  );
+}

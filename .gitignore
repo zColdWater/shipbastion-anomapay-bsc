@@ -1,0 +1,22 @@
+# dependencies and build output (docs/ is committed on purpose: GitHub Pages serves it)
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# secrets and local settings
+.env
+.env.*
+!.env.example
+.secrets/
+*.pem
+*.key
+.claude/
+
+# noise
+*.log
+*.tgz
+.DS_Store
