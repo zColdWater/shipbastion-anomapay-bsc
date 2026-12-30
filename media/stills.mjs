@@ -31,9 +31,9 @@ const still = () => page.evaluate(() => document.getAnimations().forEach((a) => 
 
 await page.goto(base);
 await page.getByTestId('saved-empty').waitFor();
-await page.getByRole('button', { name: 'Fill in an example' }).click();
+await still(); // the ink on the public copy is an animation
 await page.screenshot({ path: out('image-1-create.png') });
-await page.getByTestId('create').click();
+await page.getByTestId('try-example').click();
 await page.getByTestId('open-as-client').click();
 await page.getByTestId('pay').click();
 await page.getByRole('heading', { name: /who could see it/ }).waitFor();

@@ -21,8 +21,6 @@ const OUT = path.resolve(process.argv[2] ?? path.join(HERE, 'frames'));
 const FPS = 30;
 const VIEW = { width: 1280, height: 593 };
 const READ = 14; // characters per second a caption may ask of the reader, at most
-// A stranger's private payment of 28 December 2026, public on BNB Chain. Used only as a lookup example.
-const EXAMPLE_HASH = '0x79385c62cbe04e6d722fae0d48f439e225ce64cb6d98493e899ae388561dfe11';
 
 fs.mkdirSync(path.join(OUT, 'img'), { recursive: true });
 
@@ -157,54 +155,52 @@ async function ink() {
 }
 
 // ---------- the page's own controls ----------
-const example = page.getByRole('button', { name: 'Fill in an example' });
+const tryIt = page.getByTestId('try-example');
 const create = page.getByTestId('create');
 const paper = page.getByTestId('paper');
 const viewer = (v) => page.locator(`label.viewer:has(input[value=${v}])`);
 const results = page.getByRole('heading', { name: /who could see it/ });
-const ordinary = page.getByLabel('Show an ordinary transfer instead');
 
-// Set-up that is not in the video: an invoice that has already been paid in practice.
+// ---------- 1. The first screen: the same invoice, paid two ways ----------
 await page.goto(base);
 await page.getByTestId('saved-empty').waitFor();
-await example.click();
-await create.click();
-await page.getByTestId('open-as-client').click();
-await page.getByTestId('pay').click();
-await results.waitFor();
-await ordinary.check();
+const switchTo = (name) => page.locator('.switch label').filter({ hasText: name });
+await switchTo('an ordinary transfer').click();
 await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
-
-// ---------- 1. The problem, then the result ----------
-await page.evaluate((y) => window.scrollTo(0, y), await scrollFor(paper, 14));
-cur = { x: 960, y: 330 };
+await page.evaluate(() => window.scrollTo(0, 0));
+cur = { x: 1180, y: 330 };
 await page.mouse.move(cur.x, cur.y);
 say('An ordinary USDC payment shows everyone both wallets and the amount.');
-await hold(3.9);
-await click(ordinary, 0.8);
-if (await ordinary.isChecked()) throw new Error('the page still shows the ordinary transfer');
+await hold(3.6);
+await click(switchTo('AnomaPay'), 0.8);
+if (await page.getByRole('radio', { name: 'an ordinary transfer' }).isChecked()) throw new Error('the page still shows the ordinary transfer');
 say('Paid through AnomaPay, this is all the public sees.');
 await ink();
-await glide({ x: 240, y: 480 }); // out of the way of the text
-await settle(3.8);
+await settle(3);
 
-// ---------- 2. Create and send ----------
-await page.getByRole('link', { name: 'New invoice' }).click();
-await page.getByRole('button', { name: 'Remove all' }).click();
-await page.getByRole('button', { name: 'Remove', exact: true }).click();
-await page.getByTestId('saved-empty').waitFor();
-await page.evaluate(() => window.scrollTo(0, 0));
-cut(14);
-cur = { x: 640, y: 300 };
-await page.mouse.move(cur.x, cur.y);
-say('This is Private Invoice. You send an invoice link, and your client pays it privately.');
-await settle(5);
-say('Fill in the invoice. The demo needs no sign-up and no wallet.');
-await click(example, 0.9);
-await hold(1.4);
-await scrollTo(await scrollFor(create, 540, 'bottom'), 1.2);
-await hold(1);
-await click(create, 0.9);
+// ---------- 2. A real private payment, looked up live ----------
+say('One button checks a real private payment on BNB Chain. A stranger made it.');
+await hold(2.6);
+await click(page.getByTestId('live-check'), 0.8);
+const asked = Date.now();
+const checking = await grab();
+await page.getByText('This payment is private.').waitFor({ timeout: 30_000 });
+const lookupMs = Date.now() - asked;
+push(checking, frames(Math.max(0.3, lookupMs / 1000))); // the real wait, not shortened
+cut(5);
+say('Answered live: it’s private. The public can’t see who paid, who got paid or how much.');
+const found = page.getByTestId('chain-result');
+await glide({ x: 640, y: 560 }, 0.4); // off the text
+await scrollTo(await scrollFor(found, 560, 'bottom'), 0.6);
+await camera(fit(await boxOf(found), 24, 1.5), 0.8);
+await settle(4.5);
+
+// ---------- 2b. The practice invoice ----------
+await camera(WIDE, 0.5);
+await scrollTo(0, 0.5);
+say('Now the demo. This makes a practice invoice: no sign-up, no wallet.');
+await settle(2);
+await click(tryIt, 0.9);
 await page.getByRole('heading', { name: 'Your invoice is ready' }).waitFor();
 cut();
 say('The whole invoice is inside the link. We keep no copy on a server.');
@@ -270,11 +266,11 @@ cut();
 say('Now we edit the link to say 9,200 instead of 1,200. The page catches it.');
 await settle(5);
 
-// ---------- 6. A real payment, and the live lookup ----------
+// ---------- 6. A real payment: one button in AnomaPay, or a wallet ----------
 await page.goto(base);
-await example.waitFor();
-await example.click();
+await tryIt.waitFor();
 const account = await page.evaluate(() => /"address":"([^"]+)"/.exec(Object.values(localStorage).join(' '))?.[1]);
+await page.getByLabel('Amount', { exact: true }).fill('3.25');
 const real = page.getByRole('radio', { name: /My AnomaPay account/ });
 await page.evaluate((y) => window.scrollTo(0, y), await scrollFor(real, 250));
 cut(14);
@@ -288,38 +284,19 @@ const target = page.getByLabel(/request link or address/);
 await click(target, 0.6, 0.4);
 await target.fill(account); // a throwaway sample account
 await hold(0.9);
+await scrollTo(await scrollFor(create, 560, 'bottom'), 0.6);
 await click(create, 0.7);
 await page.getByTestId('open-as-client').click();
 await page.getByTestId('mark-paid').waitFor();
 cut();
-say('Your client then pays inside AnomaPay’s app, so this page never touches the money.');
-await glide({ x: 640, y: 540 });
+say('Your client presses one button, and AnomaPay opens with the account and amount filled in.');
+await point(page.getByTestId('pay-in-app'), 0.9, 0.8);
 await settle(4);
-
-await page.getByTestId('mark-paid').click();
-await page.getByRole('heading', { name: /Marked as paid/ }).waitFor();
-await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
-cut();
-say('The page can also look a payment up on BNB Chain. As a test, we paste a stranger’s.');
-await hold(1.6);
-const field = page.getByLabel(/Check a payment on BNB Chain/);
-await click(field, 0.8, 0.4);
-await field.fill(EXAMPLE_HASH);
-await settle(0.8);
-await click(page.getByTestId('chain-check'), 0.7);
-const asked = Date.now();
-const checking = await grab();
-await page.getByText('This payment is private.').waitFor({ timeout: 30_000 });
-if (!(await page.getByText('It can’t be the payment for this invoice.').isVisible())) throw new Error('the page does not warn about the date');
-const lookupMs = Date.now() - asked;
-push(checking, frames(Math.min(1.5, Math.max(0.3, lookupMs / 1000))));
-cut(5);
-say('Live answer: it is private, but older than this invoice, so it can’t be the payment.');
-const check = page.locator('.chain-check');
-await glide({ x: 800, y: 330 }, 0.4); // off the text
-await scrollTo(await scrollFor(check, 60), 0.6);
-await camera(fit(await boxOf(check), 24, 1.5), 0.8);
-await settle(6.5);
+say('New: small amounts straight from an ordinary wallet. Not used with real money yet.');
+const wallet = page.locator('.from-wallet');
+await scrollTo(await scrollFor(wallet, 520, 'bottom'), 1);
+await point(page.getByTestId('wallet-pay'), 0.7, 0.8);
+await settle(4);
 
 // ---------- 7. What isn't private, and the details ----------
 await page.goto(resultUrl);

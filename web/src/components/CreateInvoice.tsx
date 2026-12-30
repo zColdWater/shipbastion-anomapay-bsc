@@ -234,7 +234,7 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
                 />
                 <span>
                   <strong>My AnomaPay account</strong>
-                  Your client pays you for real, in AnomaPay or, for small amounts, from any wallet.
+                  Your client pays you for real, in AnomaPay or, for small amounts, from an ordinary wallet.
                 </span>
               </label>
             </fieldset>
