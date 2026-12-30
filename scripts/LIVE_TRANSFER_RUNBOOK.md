@@ -55,10 +55,10 @@ The hash proves that a private AnomaPay payment settled on BNB Smart Chain. Beca
 
 The payment is made in AnomaPay's own app, not by this project's code. The submission should say so.
 
-This project's code can prepare, sign, price and send the same kind of payment (`src/backend.ts`, `src/payment.ts`), but that path has only run against the demo service on the page and a mock service in the tests. Anoma's docs say outside apps get access to the proving service from Heliax. Once Heliax gives you an address for it, connect it like this and start with 1 USDT:
+This project's code can prepare, sign, price and send the same kind of payment (`src/backend.ts`, `src/payment.ts`), but that path has only run against the demo service on the page and a mock service in the tests. Anoma's guide says outside apps get access to the proving service from Heliax. On 30 December 2026 the service AnomaPay's own app uses (`ANOMAPAY_SERVICE_URL` in `src/constants.ts`) answered our requests for its settings and a fee without a key. We have not asked it to send a payment. Ask Heliax first, then connect it like this and start with 1 USDT:
 
 ```ts
-const backend = createHttpBackend({ baseUrl: addressFromHeliax });
+const backend = createHttpBackend({ baseUrl: ANOMAPAY_SERVICE_URL });
 const notes = await fetchSpendableNotes(createHttpIndexer({ baseUrl: indexerFromHeliax }), keyring);
 const payment = await preparePayment({ backend, keyring, notes, symbol: 'USDT', recipients });
 // Show payment.totalRaw to the person, then:
