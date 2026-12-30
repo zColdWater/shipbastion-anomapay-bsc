@@ -1,6 +1,6 @@
 import { displayAmount, displayDate, type Currency } from '../lib/invoice';
 
-/** `null` means hidden from this viewer. The hidden text never reaches the page. */
+/** `null` means hidden from this viewer. The hidden text never reaches this copy; other parts of the page may still show it. */
 export interface PaperContents {
   number: string | null;
   from: string | null;

@@ -77,6 +77,7 @@ export function WhoCanSee({
       </p>
       {wallet && receipt && <ReceiptActions invoice={invoice} receipt={receipt} withDetails={withDetails} />}
       {!receipt && <ChainCheck invoice={invoice} />}
+      {!receipt && <p className="hint">The copies below are for a payment from an AnomaPay balance.</p>}
 
       <div className="viewer-layout">
         <fieldset className="viewers">
@@ -178,8 +179,8 @@ export function WhoCanSee({
             <strong>The invoice link.</strong> Anyone who has it can read the invoice.
           </li>
           <li>
-            <strong>AnomaPay itself.</strong> Its service sees the accounts and the amount while it handles a payment.
-            It can’t take the money.{' '}
+            <strong>AnomaPay itself.</strong> Its service sees the accounts and the amount while it handles a payment, and
+            so does the data centre it runs in. AnomaPay says that its service can’t spend the money.{' '}
             <a href="https://docs.anoma.net/anoma-pay-trust-model" target="_blank" rel="noopener noreferrer">
               Read AnomaPay’s own explanation
             </a>
@@ -217,7 +218,7 @@ function Caption({
     case 'freelancer':
       return (
         <>
-          <p>{invoice.from} sees everything on the invoice and the payment.</p>
+          <p>{invoice.from} sees the whole invoice and the money that arrives.</p>
           {practice?.freelancerOpenedNote && (
             <p className="tested">Tested when this was paid: the payment note opened with {invoice.from}’s account.</p>
           )}
@@ -248,12 +249,12 @@ function Caption({
     case 'anomapay':
       return (
         <p>
-          AnomaPay’s service sees both accounts and the amount for a short time while it handles the payment. It never
-          gets the invoice.
+          AnomaPay’s service sees both accounts and the amount while it handles the payment, by its own account for a short
+          time. The invoice isn’t sent to it.
         </p>
       );
     case 'accountant':
-      return <p>An accountant sees only the receipt you choose to give them. Everything else stays hidden.</p>;
+      return <p>An accountant sees only the receipt you give them. The names and the work aren’t in it unless you add them.</p>;
   }
 }
 

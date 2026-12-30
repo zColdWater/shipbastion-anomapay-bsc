@@ -5,7 +5,7 @@ import type { PracticePayment } from '../lib/anomapay';
 export function TechnicalDetails({ payment: p }: { payment: PracticePayment }) {
   const rows: Array<[string, string]> = [
     ['Built with', '@anomaorg/anoma-app-sdk 2.0.1, running as WebAssembly in this browser'],
-    ['Code path', 'preparePayment, then submitPayment (src/payment.ts), as for a real payment. The service is the demo one (src/backend.ts).'],
+    ['Code path', 'preparePayment, then submitPayment (src/payment.ts), the code we wrote for real payments. The service is the demo one (src/backend.ts).'],
     ['Resources', `${p.inputs} consumed, ${p.outputs} created (payment, fee, and change to the client)`],
     ['Fee', `${p.fee}, made up by the demo service`],
     ['Amounts balance per asset', p.amountsBalance ? 'Yes' : 'No'],

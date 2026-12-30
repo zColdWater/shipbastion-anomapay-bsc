@@ -10,6 +10,7 @@ import {
   isAnomaPayLink,
   isoDate,
   parseAmount,
+  withoutExample,
   type Currency,
   type DraftErrors,
   type DraftField,
@@ -30,6 +31,8 @@ const ORDER: DraftField[] = ['from', 'client', 'work', 'amount', 'due', 'payTarg
 
 export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => void }) {
   const [draft, setDraft] = useState<InvoiceDraft>(EXAMPLE_DRAFT);
+  /** The fields the person wrote in. The others may still hold the example. */
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<DraftErrors>({});
   /** Which of the two ways to create an invoice is running, or failed: the button at the top or the form. */
   const [busy, setBusy] = useState<'top' | 'form' | null>(null);
@@ -39,7 +42,14 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
 
   const set = <K extends keyof InvoiceDraft>(key: K, value: InvoiceDraft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
+    setTyped((t) => new Set(t).add(key));
     setErrors((e) => ({ ...e, [key]: undefined }));
+  };
+
+  /** Real money: what is left of the example goes, so nobody bills a client with it by accident. */
+  const chooseRealAccount = () => {
+    setDraft((d) => ({ ...withoutExample(d, typed), payMode: 'real' }));
+    setErrors({});
   };
 
   const show = (found: DraftErrors): boolean => {
@@ -115,6 +125,7 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
   });
 
   const blank = !(draft.from || draft.client || draft.work || draft.amount);
+  const real = draft.payMode === 'real';
 
   return (
     <>
@@ -128,17 +139,21 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
           <form ref={form} onSubmit={submit} noValidate className="form">
             <div className="form-head">
               <h2>New invoice</h2>
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => {
-                  setDraft((d) => ({ ...(blank ? EXAMPLE_DRAFT : EMPTY_DRAFT), payMode: d.payMode, payTarget: d.payTarget }));
-                  setErrors({});
-                  if (!blank) form.current?.querySelector<HTMLElement>('#from')?.focus();
-                }}
-              >
-                {blank ? 'Fill in the example' : 'Clear and write your own'}
-              </button>
+              {/* The example is for practice only, so a real invoice can't be filled with it. */}
+              {!(blank && real) && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    setDraft((d) => ({ ...(blank ? EXAMPLE_DRAFT : EMPTY_DRAFT), payMode: d.payMode, payTarget: d.payTarget }));
+                    setTyped(new Set());
+                    setErrors({});
+                    if (!blank) form.current?.querySelector<HTMLElement>('#from')?.focus();
+                  }}
+                >
+                  {blank ? 'Fill in the example' : 'Clear and write your own'}
+                </button>
+              )}
             </div>
 
             <div className="two">
@@ -231,15 +246,23 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
                   type="radio"
                   name="payMode"
                   checked={draft.payMode === 'real'}
-                  onChange={() => set('payMode', 'real')}
+                  onChange={chooseRealAccount}
                 />
                 <span>
                   <strong>My AnomaPay account</strong>
                   Your client pays you for real, in AnomaPay{PAY_FROM_WALLET && ' or, for small amounts, from an ordinary wallet'}.
+                  {PAY_FROM_WALLET ? ' To pay in AnomaPay they' : ' They'} need an account there with money in it. Without one,
+                  they sign up first, and adding the money is public.
                 </span>
               </label>
             </fieldset>
-            {draft.payMode === 'real' &&
+            {real && !(draft.from && draft.client && draft.work && draft.amount) && (
+              <p className="notice" role="status">
+                <strong>This one is for real money, so the example is gone.</strong> Write your own names, work and amount
+                above.
+              </p>
+            )}
+            {real &&
               field(
                 'payTarget',
                 'Your AnomaPay request link or address',

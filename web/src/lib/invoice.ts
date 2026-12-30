@@ -68,6 +68,19 @@ export const EXAMPLE_DRAFT: InvoiceDraft = {
   payTarget: '',
 };
 
+/** What the example fills in. */
+export const EXAMPLE_FIELDS = ['from', 'client', 'work', 'amount'] as const satisfies readonly DraftField[];
+
+/**
+ * A real invoice never starts from the example: this empties every field that still holds the example's own text.
+ * `typed` names the fields the person wrote in, so an amount of 1200 that they typed themselves stays.
+ */
+export function withoutExample(draft: InvoiceDraft, typed: ReadonlySet<string>): InvoiceDraft {
+  const next = { ...draft };
+  for (const f of EXAMPLE_FIELDS) if (!typed.has(f) && draft[f] === EXAMPLE_DRAFT[f]) next[f] = '';
+  return next;
+}
+
 export const LIMITS = { name: 60, work: 160, maxAmount: 1_000_000 } as const;
 
 /** Local calendar date as YYYY-MM-DD (never shifted by the UTC offset). */
@@ -131,6 +144,10 @@ export function checkDraft(draft: InvoiceDraft, today = isoDate()): DraftErrors 
     errors.amount = 'Enter an amount from 0.01 to 1,000,000, like 1200 or 1200.50.';
   }
   if (draft.due && draft.due < today) errors.due = 'Pick today or a later date.';
+  if (draft.payMode === 'real') {
+    if (draft.from.trim() === EXAMPLE_DRAFT.from) errors.from = 'That is the example’s name. Enter your own.';
+    if (draft.client.trim() === EXAMPLE_DRAFT.client) errors.client = 'That is the example’s client. Enter your own.';
+  }
   if (draft.payMode === 'real' && !draft.payTarget.trim()) {
     errors.payTarget = 'Paste your AnomaPay request link or address.';
   }

@@ -1,4 +1,4 @@
-import { linkTo, type Invoice } from '../lib/invoice';
+import { displayAmount, linkTo, type Invoice } from '../lib/invoice';
 import { ChainCheck } from './ChainCheck';
 import { invoiceContents } from './contents';
 import { InvoicePaper } from './InvoicePaper';
@@ -27,6 +27,15 @@ export function SendInvoice({ invoice }: { invoice: Invoice }) {
         </div>
         {practice && (
           <p className="hint">This is a practice invoice, so you can play the client yourself and pay it now.</p>
+        )}
+        {!practice && (
+          <p className="notice" data-testid="client-needs">
+            <strong>
+              To pay in AnomaPay, {invoice.client} needs an account there with at least {displayAmount(invoice.amount)}{' '}
+              {invoice.currency} in it.
+            </strong>{' '}
+            Without one, they sign up first. Adding the money shows their wallet and the amount to the public.
+          </p>
         )}
         {!practice && (
           <section className="afterwards" aria-labelledby="afterwards">

@@ -44,6 +44,16 @@ function serve(site = SITE) {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}/app/` })));
 }
 
+/** Closes both, also when no browser ever started. An open server would keep the test run waiting for ever instead of failing. */
+async function stop(browser, server) {
+  try {
+    await browser?.close();
+  } finally {
+    server.closeAllConnections();
+    await new Promise((ok) => server.close(ok));
+  }
+}
+
 /** The page with "Pay from your wallet" switched on (web/src/lib/switches.ts). Never the published one. */
 let walletSite;
 function siteWithWallet() {
@@ -66,6 +76,18 @@ function writeLink(base, route, value) {
   return `${base}#${route}=${body}.${(h >>> 0).toString(36)}`;
 }
 
+/** The freelancer's own words. The page makes no real invoice with the example's names in it. */
+const OWN = { from: 'My Studio', client: 'My Client Ltd', work: 'Logo design' };
+async function writeOwn(page, amount) {
+  await page.getByLabel('Your name or business').fill(OWN.from);
+  await page.getByLabel('Client', { exact: true }).fill(OWN.client);
+  await page.getByLabel('What was the work?').fill(OWN.work);
+  await page.getByLabel('Amount', { exact: true }).fill(amount);
+}
+
+/** Titles of the receipt page. Neither says that a receipt is the original, because the page can't know. */
+const FITS = 'Amount, currency and account fit the payment code', DOES_NOT_FIT = 'This receipt doesn’t fit its payment code';
+
 /** Throwaway AnomaPay accounts, made for this run. */
 await initAnomaArmNode();
 const [PAYEE, SOMEONE] = ['payee', 'someone'].map((id) => createPersonaIdentity({ id, label: id, role: 'owner', randomize: true }).payAddress);
@@ -81,8 +103,9 @@ const options = (kind, viewport) => ({
 for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', PHONE]]) {
   test(`invoice flow, ${kind}, ${name}`, async () => {
     const { server, base } = await serve();
-    const browser = await playwright[kind].launch();
+    let browser;
     try {
+      browser = await playwright[kind].launch();
       const context = await browser.newContext(options(kind, viewport));
       const page = await context.newPage();
       const problems = [];
@@ -189,9 +212,30 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       assert.equal(await page.locator('.field-error').count(), 2);
       await page.getByLabel(/Due date/).fill('');
 
-      // A public wallet address, a foreign link and a damaged address are all refused
+      // A real invoice can't carry the example: what is left of it goes, and its names are refused when typed again
       await page.getByLabel('Amount', { exact: true }).fill('1,200');
+      const four = () => Promise.all(['Your name or business', 'Client', 'What was the work?', 'Amount'].map((l) => page.getByLabel(l, { exact: true }).inputValue()));
       await page.getByRole('radio', { name: /My AnomaPay account/ }).check();
+      assert.deepEqual(await four(), ['', '', '', '1,200'], 'only the amount was typed by hand');
+      await page.getByText('so the example is gone').waitFor();
+      await page.getByText('they need an account there with money in it').waitFor();
+      await calm('create for real'); await readable('create for real'); await shot('1-create-real', true);
+      await page.getByLabel(/request link or address/).fill(PAYEE);
+      await page.getByTestId('create').click();
+      assert.equal(await page.locator('.field-error').count(), 3);
+      await writeOwn(page, '1,200');
+      await page.getByText('so the example is gone').waitFor({ state: 'detached' });
+      await page.getByLabel('Your name or business').fill('Sample Studio');
+      await page.getByLabel('Client', { exact: true }).fill(' Example Client Ltd ');
+      await page.getByTestId('create').click();
+      assert.deepEqual(await page.locator('.field-error').allInnerTexts(), ['That is the example’s name. Enter your own.', 'That is the example’s client. Enter your own.']);
+      assert.equal(new URL(page.url()).hash, '', 'no invoice was made');
+      assert.equal(await page.evaluate(() => localStorage.length), 0, 'and none was saved');
+      await page.getByRole('button', { name: 'Clear and write your own' }).click();
+      assert.equal(await page.getByRole('button', { name: 'Fill in the example' }).count(), 0, 'no way back to the example for real money');
+
+      // A public wallet address, a foreign link and a damaged address are all refused
+      await writeOwn(page, '1,200');
       for (const [value, want] of [['0x55d398326f99059fF775485246999027B3197955', /ordinary wallet address/], ['https://anomapay.app.example.com/r/1', /isn’t from anomapay\.app/], ['abc123', /isn’t a complete/]]) {
         await page.getByLabel(/request link or address/).fill(value);
         await page.getByTestId('create').click();
@@ -240,7 +284,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await page.getByRole('button', { name: 'Try again' }).click();
       await page.getByTestId('pay').click();
 
-      // Who can see it: hidden things must be missing from the page, not just covered
+      // Who can see it: hidden things must be missing from that person's copy, not just covered
       await page.getByRole('heading', { name: /who could see it/ }).waitFor();
       assert.equal(await page.evaluate(() => document.activeElement.tagName), 'H1', 'focus moves to the new heading');
       const paper = page.getByTestId('paper');
@@ -284,19 +328,35 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await page.getByTestId('saved-list').getByText('Practice paid').waitFor();
       await shot('6-saved', true);
 
-      // Receipts: clean, with details, and edited by hand
+      // Receipts: clean, with details, and edited by hand. The page says what it compared, and what it can't check.
       const open = async (href) => { const p = await context.newPage(); await p.goto(href); return p; };
       let r = await open(receipt);
-      await r.getByRole('heading', { name: 'This receipt hasn’t been changed' }).waitFor();
+      const says = async (title, limits) => {
+        await r.getByRole('heading', { name: title }).waitFor();
+        const text = await r.locator('main section').innerText();
+        assert.ok(!/(hasn’t|has not|wasn’t|was not) (been )?(changed|edited)|original receipt|genuine/i.test(text), `claims too much: ${text}`);
+        assert.equal(await r.getByTestId('receipt-limits').count(), limits ? 1 : 0);
+        if (limits) assert.equal(await r.getByTestId('receipt-limits').innerText(), `What it can’t check. ${limits} on this receipt could have been changed. Someone who changes the amount and also makes a new code to fit isn’t caught either.`);
+        assert.match(text, /No money moved, so this doesn’t show that anyone was paid/);
+      };
+      await says(FITS, 'The invoice number and the date');
+      await calm('receipt'); await readable('receipt');
       assert.ok(!(await r.locator('body').innerText()).includes('Example Client'));
       if (SHOTS) await r.screenshot({ path: path.join(SHOTS, `${prefix}-7-receipt.png`) });
       await r.close();
       r = await open(fullReceipt);
       await r.getByText('Example Client Ltd').waitFor();
+      await says(FITS, 'The invoice number, the names, the work and the date');
+      await r.close();
+      // Nothing on the page can notice another number, date or name, so it must say so instead of vouching for them
+      const whole = readLink(fullReceipt);
+      r = await open(writeLink(base, 'receipt', { ...whole, number: 'INV-9999', paidOn: '2027-01-01', details: { ...whole.details, client: 'Somebody Else' } }));
+      await r.getByText('Somebody Else').waitFor();
+      await says(FITS, 'The invoice number, the names, the work and the date');
       await r.close();
       r = await open(writeLink(base, 'receipt', { ...readLink(receipt), amount: '9200' }));
-      await r.getByRole('heading', { name: 'This receipt was changed' }).waitFor();
-      await r.getByText('What doesn’t match the payment: the amount or the payment code. Ask for the original link.').waitFor();
+      await says(DOES_NOT_FIT, null);
+      await r.getByText('What doesn’t fit: the amount or the payment code. Ask for the original link.').waitFor();
       if (SHOTS) await r.screenshot({ path: path.join(SHOTS, `${prefix}-7-receipt-changed.png`) });
       await r.close();
 
@@ -315,8 +375,9 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await other.close();
 
       // Real mode: the link goes to AnomaPay, and the page does not claim it was paid
-      const bill = async (target) => {
+      const bill = async (target, amount = '1,200') => {
         await page.getByRole('radio', { name: /My AnomaPay account/ }).check();
+        await writeOwn(page, amount);
         await page.getByLabel(/request link or address/).fill(target);
         await page.getByTestId('create').click();
       };
@@ -324,7 +385,13 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
 
       // With an address, the page writes AnomaPay's request link itself: one button, account and amount filled in
       await bill(PAYEE);
+      const needs = page.getByTestId('client-needs');
+      assert.match(await needs.innerText(), /^To pay in AnomaPay, My Client Ltd needs an account there with at least 1,200\.00 USDC in it\./);
+      await shot('9-address-send', true);
       await page.getByTestId('open-as-client').click();
+      await page.getByRole('heading', { name: 'My Studio sent you an invoice' }).waitFor();
+      assert.match(await needs.innerText(), /^To pay in AnomaPay, you need an account there with at least 1,200\.00 USDC in it\. Without one, AnomaPay asks you to sign up first\./);
+      assert.ok((await needs.boundingBox()).y < (await go.boundingBox()).y, 'said before the button');
       const request = await go.getAttribute('href');
       assert.deepEqual(readRequestLink(request), { payAddress: PAYEE, symbol: 'USDC', amount: '1200' });
       assert.deepEqual(await page.locator('.account code').allInnerTexts(), [PAYEE.slice(0, 10), PAYEE.slice(-10)]);
@@ -338,8 +405,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
 
       // A pasted request link must ask for what the invoice says
       await page.getByRole('link', { name: 'New invoice' }).click();
-      await page.getByLabel('Amount', { exact: true }).fill('1,250');
-      await bill(request);
+      await bill(request, '1,250');
       await page.locator('.field-error', { hasText: 'That link asks for 1200 USDC, and this invoice is for 1250 USDC. Get the right one from AnomaPay.' }).waitFor();
       await page.getByLabel('Amount', { exact: true }).fill('1,200.00');
       await page.getByTestId('create').click();
@@ -396,8 +462,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       assert.deepEqual(problems, [], 'page errors');
       assert.deepEqual(outside, [], 'requests to other hosts');
     } finally {
-      await browser.close();
-      await new Promise((ok) => server.close(ok));
+      await stop(browser, server);
     }
   });
 }
@@ -409,8 +474,9 @@ for (const log of withdrawal.logs) if (log.topics.length === 3) log.topics = [lo
 for (const kind of BROWSERS) {
   test(`private or public, before or after the invoice, ${kind}`, async () => {
     const { server, base } = await serve();
-    const browser = await playwright[kind].launch();
+    let browser;
     try {
+      browser = await playwright[kind].launch();
       for (const [name, viewport] of [['desktop', { width: 1280, height: 720 }], ['mobile', PHONE]]) {
         const context = await browser.newContext(options(kind, viewport));
         const page = await context.newPage();
@@ -422,6 +488,7 @@ for (const kind of BROWSERS) {
         });
         await page.goto(base);
         await page.getByRole('radio', { name: /My AnomaPay account/ }).check();
+        await writeOwn(page, '1,200');
         await page.getByLabel(/request link or address/).fill('https://anomapay.app/');
         await page.getByTestId('create').click();
         await page.getByTestId('open-as-client').click();
@@ -429,7 +496,7 @@ for (const kind of BROWSERS) {
 
         const HOUR = 3_600_000;
         const PRIVATE = 'This payment is private.', PUBLIC = 'This payment is public.';
-        const TOO_OLD = 'It can’t be the payment for this invoice.', UNPROVEN = 'This doesn’t show that it was for this invoice.';
+        const TOO_OLD = 'It is older than this invoice.', UNPROVEN = 'This doesn’t show that it was for this invoice.';
         for (const [what, next, when, first, second, warns] of [
           ['private-before', CHAIN.private.receipt, -20 * HOUR, PRIVATE, TOO_OLD, [false, true]],
           ['private-after', CHAIN.private.receipt, 0, PRIVATE, UNPROVEN, [false, false]],
@@ -468,8 +535,7 @@ for (const kind of BROWSERS) {
         await context.close();
       }
     } finally {
-      await browser.close();
-      await new Promise((ok) => server.close(ok));
+      await stop(browser, server);
     }
   });
 }
@@ -485,9 +551,10 @@ const cents = (n) => BigInt(Math.round(n * 100)) * 10n ** 16n;
 for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', PHONE]]) {
   test(`pay from a wallet, on a copy of BNB Chain, ${kind}, ${name}`, async () => {
     const { server, base } = await serve(siteWithWallet());
-    const browser = await playwright[kind].launch();
-    const fork = await openFork();
+    let browser;
     try {
+      browser = await playwright[kind].launch();
+      const fork = await openFork();
       const context = await browser.newContext(options(kind, viewport));
       const problems = [], outside = [];
       let wallet, service, node = (method, params) => fork.node(method, params);
@@ -525,8 +592,8 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       const freelancer = watch(await context.newPage());
       const invoice = async (amount) => {
         await freelancer.goto(base);
-        await freelancer.getByLabel('Amount', { exact: true }).fill(amount);
         await freelancer.getByRole('radio', { name: /My AnomaPay account/ }).check();
+        await writeOwn(freelancer, amount);
         await freelancer.getByLabel(/request link or address/).fill(PAYEE);
         await freelancer.getByTestId('create').click();
         const link = await freelancer.getByTestId('invoice-link').inputValue();
@@ -560,7 +627,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       const terms = page.getByTestId('wallet-terms');
       await terms.waitFor();
       const read = await terms.innerText();
-      for (const s of ['3.25 USDC', '0.00 USDC', 'Your wallet and the amount', 'That it went to Sample Studio, or what for']) assert.ok(read.includes(s), `the terms say ${s}`);
+      for (const s of ['3.25 USDC', '0.00 USDC', 'Your wallet and the amount', `That it went to ${OWN.from}, or what for`]) assert.ok(read.includes(s), `the terms say ${s}`);
       assert.equal(wallet.asked.some((m) => /send|sign/i.test(m)), false, 'nothing to agree to before the terms');
       await plain(page, 'wallet terms'); await shot(page, '10-wallet-terms');
       await button(page).click();
@@ -568,7 +635,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       assert.equal(await fork.balance(USDC, wallet.address), cents(6.75));
       const paper = await page.getByTestId('paper').innerText();
       assert.ok(paper.includes('3.25') && paper.includes('Full wallet address'), 'the public copy shows wallet and amount');
-      assert.ok(!paper.includes('Sample Studio') && !paper.includes('Landing page'));
+      assert.ok(!paper.includes(OWN.from) && !paper.includes(OWN.work));
       await plain(page, 'wallet result'); await shot(page, '10-wallet-paid');
       const receipt = await page.getByTestId('open-receipt').first().getAttribute('href');
       await page.reload();
@@ -576,7 +643,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await page.close();
 
       // The freelancer opens the receipt: the page finds the payment and their own invoice on the chain
-      const open = async (href) => { const p = watch(await context.newPage()); await p.goto(href); await p.getByTestId('receipt-title').getByText(/changed/).waitFor(); return p; };
+      const open = async (href) => { const p = watch(await context.newPage()); await p.goto(href); await p.getByTestId('receipt-title').getByText(/payment code/).waitFor(); return p; };
       const verdict = async (p) => { await p.getByTestId('receipt-check').click(); await p.getByTestId('receipt-title').getByText(/was paid|doesn’t show/).waitFor(); return p.locator('main section').innerText(); };
       const before = outside.length;
       page = await open(receipt);
@@ -584,7 +651,8 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       const paid = await verdict(page);
       assert.match(paid, /This invoice was paid/);
       assert.match(paid, /3\.25 USDC reached the account on this receipt/);
-      assert.ok(paid.includes(PAYEE.slice(0, 10)) && paid.includes(PAYEE.slice(-10)) && paid.includes('the invoice you made for Example Client Ltd'));
+      assert.ok(paid.includes(PAYEE.slice(0, 10)) && paid.includes(PAYEE.slice(-10)) && paid.includes(`the invoice you made for ${OWN.client}`));
+      assert.match(paid, /What it can’t check\. The date on this receipt could have been changed\./);
       await plain(page, 'paid receipt'); await shot(page, '11-receipt-paid');
       await page.close();
 
@@ -595,7 +663,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       };
       for (const change of [{ amount: '4.25' }, { currency: 'USDT' }, { paidTo: SOMEONE }]) {
         page = await open(edit(receipt, change));
-        await page.getByRole('heading', { name: 'This receipt was changed' }).waitFor();
+        await page.getByRole('heading', { name: DOES_NOT_FIT }).waitFor();
         assert.equal(await page.getByTestId('receipt-check').count(), 0);
         await page.close();
       }
@@ -648,8 +716,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       assert.deepEqual(problems, [], 'page errors');
       assert.deepEqual([...new Set(outside)].filter((h) => h !== 'pay.v2.prod.heliax.app' && !h.startsWith('bsc-dataseed')), [], 'requests to other hosts');
     } finally {
-      await browser.close();
-      await new Promise((ok) => server.close(ok));
+      await stop(browser, server);
     }
   });
 }
@@ -665,8 +732,9 @@ const WALLET_CALLS = () => {
 for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', PHONE]]) {
   test(`links written by hand, ${kind}, ${name}`, async () => {
     const { server, base } = await serve();
-    const browser = await playwright[kind].launch();
+    let browser;
     try {
+      browser = await playwright[kind].launch();
       const context = await browser.newContext(options(kind, viewport));
       const outside = [], problems = [];
       context.on('request', (r) => { if (!r.url().startsWith(base.replace('/app/', '')) && !r.url().startsWith('data:')) outside.push(r.url()); });
@@ -751,14 +819,13 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await p.getByLabel(/Check a payment on BNB Chain/).fill(CHAIN.private.hash);
       await p.getByTestId('chain-check').click();
       await p.getByTestId('chain-result').waitFor();
-      assert.deepEqual(await p.getByTestId('chain-result').locator('strong').allInnerTexts(), ['This payment is private.', 'It can’t be the payment for this invoice.']);
+      assert.deepEqual(await p.getByTestId('chain-result').locator('strong').allInnerTexts(), ['This payment is private.', 'It is older than this invoice.']);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'scrolls sideways');
       await shot(p, 'send-checked');
       assert.deepEqual(problems, [], 'page errors');
       assert.ok(outside.every((u) => u.startsWith('https://bsc-dataseed')));
     } finally {
-      await browser.close();
-      await new Promise((ok) => server.close(ok));
+      await stop(browser, server);
     }
   });
 }
@@ -785,8 +852,9 @@ const translatePage = () => {
 for (const kind of BROWSERS) {
   test(`a newcomer on a phone, ${kind}`, async () => {
     const { server, base } = await serve();
-    const browser = await playwright[kind].launch();
+    let browser;
     try {
+      browser = await playwright[kind].launch();
       const context = await browser.newContext(options(kind, PHONE));
       const fresh = async () => { const p = await context.newPage(); await p.goto(base); await p.getByTestId('create').waitFor(); return p; };
       const done = (p) => p.getByRole('heading', { name: /who could see it/ }).waitFor();
@@ -860,8 +928,7 @@ for (const kind of BROWSERS) {
       await page.getByRole('button', { name: 'Copy receipt link' }).click();
       assert.equal(await page.getByLabel('Receipt link').inputValue(), await page.getByTestId('open-receipt').evaluate((a) => a.href));
     } finally {
-      await browser.close();
-      await new Promise((ok) => server.close(ok));
+      await stop(browser, server);
     }
   });
 }

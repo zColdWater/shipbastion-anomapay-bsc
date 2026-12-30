@@ -173,8 +173,8 @@ function matchToInvoice(kind: keyof typeof PRIVACY, older: boolean | null, invoi
   if (older) {
     return {
       warn: true,
-      title: 'It can’t be the payment for this invoice.',
-      text: `It was made before the invoice, which is from ${moment(invoice.madeAt)}. Check that you copied the right code.`,
+      title: 'It is older than this invoice.',
+      text: `The invoice was made later, on ${moment(invoice.madeAt)}. Check that you copied the right code.`,
     };
   }
   if (kind === 'deposit') {

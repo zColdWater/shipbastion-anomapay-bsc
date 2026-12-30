@@ -195,7 +195,7 @@ const claimOf = (r: Receipt): PaymentClaim => ({
   opening: r.opening,
 });
 
-/** Was the receipt edited? Its payment code is worked out again from the amount, the currency and the account. */
+/** Do the amount, the currency and the account fit the payment code? It is worked out again from those three. */
 export async function checkReceipt(receipt: Receipt): Promise<CodeCheck> {
   await load();
   return checkPaymentCode(claimOf(receipt));

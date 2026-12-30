@@ -99,6 +99,13 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
           </>
         )}
 
+        {payTo.kind !== 'practice' && (
+          <p className="notice" data-testid="client-needs">
+            <strong>To pay in AnomaPay, you need an account there with at least {total} in it.</strong> Without one, AnomaPay
+            asks you to sign up first.
+          </p>
+        )}
+
         {payTo.kind === 'link' && (
           <>
             <a className="btn primary wide" href={payTo.url} target="_blank" rel="noopener noreferrer">

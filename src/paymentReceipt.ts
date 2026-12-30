@@ -2,9 +2,11 @@
  * Is this receipt true? Two questions, answered from the receipt and from BNB Chain alone.
  *
  *   checkPaymentCode  recomputes the payment code. Another amount, currency or account gives
- *                     another code, so an edited receipt no longer fits.
+ *                     another code, so a receipt where only one of them was edited no longer fits.
+ *                     It can't show that a receipt is the original: everything that goes into the
+ *                     code is on the receipt, so anyone can make a new code for another amount.
  *   matchToChain      looks for that code, and for the invoice it was made for, in the public
- *                     record of the transaction.
+ *                     record of the transaction. A made-up code isn't there.
  */
 import {
   AuthorityVerifyingKey,
@@ -73,7 +75,7 @@ export function checkPaymentCode({ symbol, amountRaw, payAddress, code, opening 
 
 export type ChainMatch =
   | 'paid'
-  /** The receipt itself was edited: amount, currency or account. */
+  /** The amount, the currency or the account doesn't fit the code on the receipt. */
   | 'changed'
   /** The payment is in this transaction, but it was made for another invoice or from another wallet. */
   | 'other-invoice'

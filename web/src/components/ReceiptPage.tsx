@@ -3,7 +3,7 @@ import { checkSettlement, type Settlement } from '../../../src/settlement';
 import type { ChainMatch, CodeCheck } from '../../../src/paymentReceipt';
 import { checkReceipt, matchReceipt } from '../lib/anomapay';
 import { displayAmount } from '../lib/invoice';
-import type { Receipt } from '../lib/receipt';
+import { uncheckedOn, type Receipt } from '../lib/receipt';
 import { loadAll } from '../lib/store';
 import { PAY_FROM_WALLET } from '../lib/switches';
 import { sealOf } from '../lib/wallet';
@@ -27,6 +27,7 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
 
   const done = typeof check === 'object' ? check : null;
   const good = done && done.codeMatches && done.accountMatches && done.currencyMatches;
+  const paid = found?.match === 'paid';
 
   return (
     <div className="split">
@@ -37,12 +38,12 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
             : check === 'failed'
               ? 'This receipt couldn’t be checked'
               : !good
-                ? 'This receipt was changed'
-                : found?.match === 'paid'
+                ? 'This receipt doesn’t fit its payment code'
+                : paid
                   ? 'This invoice was paid'
                   : found
                     ? 'This receipt doesn’t show a payment'
-                    : 'This receipt hasn’t been changed'}
+                    : 'Amount, currency and account fit the payment code'}
         </h1>
         {check === 'failed' && (
           <Problem
@@ -58,7 +59,7 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
         )}
         {done && !good && (
           <Problem title="Don’t rely on it">
-            What doesn’t match the payment:{' '}
+            What doesn’t fit:{' '}
             {[
               !done.codeMatches && 'the amount or the payment code',
               !done.accountMatches && 'the account',
@@ -71,11 +72,17 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
         )}
         {good && !found && (
           <p className="lede">
-            The amount, the currency and the account all match the payment code.
-            {r.details ? ' The names, the work and the date were typed in by the sender and can’t be checked.' : ' The date can’t be checked.'}
+            This page worked the payment code out again from the amount, the currency and the account in this link, and got
+            the same code.
           </p>
         )}
         {PAY_FROM_WALLET && good && r.chain && <OnChain receipt={r} found={found} onFound={setFound} />}
+        {good && (
+          <p className="notice" data-testid="receipt-limits">
+            <strong>What it can’t check.</strong> {listed(uncheckedOn(r, paid))} on this receipt could have been changed.
+            {!found && ' Someone who changes the amount and also makes a new code to fit isn’t caught either.'}
+          </p>
+        )}
         {!r.chain && (
           <p className="notice">
             <strong>Practice receipt.</strong> No money moved, so this doesn’t show that anyone was paid.
@@ -85,7 +92,7 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
       <aside className="preview always">
         <InvoicePaper
           tint="pink"
-          stamp={r.chain ? (found?.match === 'paid' ? 'Paid' : undefined) : 'Practice'}
+          stamp={r.chain ? (paid ? 'Paid' : undefined) : 'Practice'}
           title="Receipt"
           contents={{
             number: r.number,
@@ -102,6 +109,12 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
       </aside>
     </div>
   );
+}
+
+/** "The invoice number and the date" */
+function listed(parts: string[]): string {
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 /** Looks for the payment in the public record of its transaction. Runs only when asked. */
@@ -164,7 +177,7 @@ function OnChain({
               failed: 'The transaction failed, so no money arrived.',
               'other-transaction': 'The transaction is real, but this payment isn’t in it.',
               'other-invoice': 'The payment is real, but it was made for another invoice or from another wallet.',
-              changed: 'The amount, the currency or the account was changed.',
+              changed: 'The amount, the currency or the account doesn’t fit the payment code.',
             }[found.match]
           }
         </Problem>

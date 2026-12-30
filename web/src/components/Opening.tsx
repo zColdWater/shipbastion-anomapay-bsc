@@ -22,7 +22,7 @@ export function Opening({ onTry, trying, failed }: { onTry: () => void; trying: 
         <h1>Get paid without publishing your income</h1>
         <p className="lede">
           Pay a freelancer on BNB Chain and anyone can read the amount and both wallets. With this invoice your client
-          pays into your AnomaPay account instead.
+          pays you inside AnomaPay instead. They need an AnomaPay account with money in it.
         </p>
         <p className="lede point">
           It doesn’t stop at the payment link: paste the payment’s code and it says whether the public can see that

@@ -615,7 +615,8 @@ input[type='checkbox'] {
   background: #fff4f1;
 }
 
-.form .problem {
+.form .problem,
+.form .notice {
   margin: 0;
 }
 

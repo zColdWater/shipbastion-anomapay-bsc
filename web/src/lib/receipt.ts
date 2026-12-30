@@ -8,7 +8,7 @@ export interface Receipt {
   paidOn: string;
   /** The account that received the payment. */
   paidTo: string;
-  /** The payment code that would appear on BNB Chain. */
+  /** The payment code that would appear on BNB Chain. Anyone can make one for another amount, so on its own it proves nothing. */
   code: string;
   /** The sealed values behind that code. They cannot be used to spend the money. */
   opening: Record<'logicRef' | 'labelRef' | 'valueRef' | 'nonce' | 'randSeed' | 'nkCommitment', string>;
@@ -16,6 +16,18 @@ export interface Receipt {
   chain?: { hash: string | null; seal: string; tie: WalletTie };
   /** Added only when the sender chooses to. */
   details?: { from: string; client: string; work: string };
+}
+
+/**
+ * What the page prints on a receipt and can't check. The payment code is made from the amount, the currency and the
+ * account, and from nothing else here. Finding the payment on BNB Chain also settles the invoice number.
+ */
+export function uncheckedOn(receipt: Pick<Receipt, 'details'>, foundOnChain = false): string[] {
+  return [
+    ...(foundOnChain ? [] : ['the invoice number']),
+    ...(receipt.details ? ['the names', 'the work'] : []),
+    'the date',
+  ];
 }
 
 /** A receipt link can be altered by anyone, so its shape is checked before use. */
