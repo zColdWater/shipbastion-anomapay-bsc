@@ -45,8 +45,9 @@ export const ANOMAPAY_APP_URL = 'https://anomapay.app/enter';
  * The service behind AnomaPay's own web app: it makes the proof and sends the payment.
  *
  * Read on 30 December 2026: it answers without a key and accepts requests from other sites,
- * but Anoma's guide for developers still says to ask Heliax for access, and it refuses some
- * regions (answer 451, which this project passes on and does not work around).
+ * but Anoma's guide for developers still says to ask Heliax for access, and AnomaPay's terms
+ * let it refuse some regions. We have not met such a refusal. If the service answers 451, this
+ * project passes that on and does not work around it.
  * Set this to null and rebuild the page to switch "Pay from your wallet" off.
  */
 export const ANOMAPAY_SERVICE_URL: string | null = 'https://pay.v2.prod.heliax.app';
