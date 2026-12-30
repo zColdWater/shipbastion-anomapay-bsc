@@ -6,6 +6,7 @@ export * from './split.js';
 export * from './backend.js';
 export * from './payment.js';
 export * from './practice.js';
+export * from './requestLink.js';
 export * from './settlement.js';
 export * from './liveProof.js';
 export * from './shipbastion.js';
