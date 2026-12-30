@@ -80,8 +80,8 @@ const PRIVACY = {
     seen: 'It shows money going out of AnomaPay.',
   },
   deposit: {
-    title: 'This is a public deposit, not a payment.',
-    meaning: 'It moved money into AnomaPay, so anyone can see the wallet it came from and the amount.',
+    title: 'This moved money into AnomaPay.',
+    meaning: 'Anyone can see the wallet it came from and the amount. They can’t see whose AnomaPay account it went to.',
     seen: 'It shows money going into AnomaPay.',
   },
   other: {
@@ -177,7 +177,11 @@ function matchToInvoice(kind: keyof typeof PRIVACY, older: boolean | null, invoi
     };
   }
   if (kind === 'deposit') {
-    return { warn: true, title: 'The invoice still needs to be paid.', text: 'Pay it from the money in AnomaPay.' };
+    return {
+      warn: true,
+      title: 'This doesn’t show who it was for.',
+      text: 'It may be a client moving their own money in. If they paid from their wallet on this page, ask for the receipt link instead: it can be checked.',
+    };
   }
   if (older === null) {
     return {
@@ -189,6 +193,6 @@ function matchToInvoice(kind: keyof typeof PRIVACY, older: boolean | null, invoi
   return {
     warn: false,
     title: 'This doesn’t show that it was for this invoice.',
-    text: `Only ${invoice.from} can confirm that, by looking in AnomaPay${kind === 'withdrawal' ? ' and in their wallet' : ''}.`,
+    text: `A payment made in AnomaPay’s own app can’t be matched to an invoice here. Only ${invoice.from} can confirm it, by looking in AnomaPay${kind === 'withdrawal' ? ' and in their wallet' : ''}.`,
   };
 }

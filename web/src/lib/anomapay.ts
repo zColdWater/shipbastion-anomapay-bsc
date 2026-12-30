@@ -6,13 +6,10 @@
  * There is no second way to build a payment here. Nothing is sent and no real money moves.
  */
 import {
-  AuthorityVerifyingKey,
   Ciphertext,
   PublicKey,
   Resource,
   SecretKey,
-  calculateLabelRef,
-  calculateValueRefFromAuth,
   createUserKeyring,
   decodePayAddress,
   fromUserKeyringJson,
@@ -22,14 +19,17 @@ import {
   toUserKeyringJson,
   type UserKeyringJson,
 } from '@anomaorg/anoma-app-sdk';
-import { bigIntReplacer, fromBase64, toBase64, toHex } from '@anomaorg/anoma-app-sdk/primitives';
+import { bigIntReplacer } from '@anomaorg/anoma-app-sdk/primitives';
 import { formatUnits, parseUnits } from 'viem';
 import { ensureAnomaWasm } from '../../../src/anomaArm';
-import { BSC_ANOMA_ERC20_FORWARDER, BSC_TOKENS } from '../../../src/constants';
+import { BSC_TOKENS } from '../../../src/constants';
+import { accountSeal, checkPaymentCode, matchToChain, type ChainMatch, type CodeCheck, type PaymentClaim } from '../../../src/paymentReceipt';
 import { preparePractice, submitPractice, type PracticeRun } from '../../../src/practice';
 import { buildRequestLink, readRequestLink } from '../../../src/requestLink';
 import { isoDate, type Currency, type Invoice } from './invoice';
+import type { Settlement } from '../../../src/settlement';
 import type { Receipt } from './receipt';
+import { tieText } from './wallet';
 
 export type PracticeKey = UserKeyringJson;
 
@@ -137,7 +137,7 @@ export async function payPractice(
   const { parameters, check } = quote.run.payment;
   const payee = decodePayAddress(invoice.payTo.address);
   const amount = parseUnits(invoice.amount, decimals);
-  const theirs = expectedOwner(invoice.payTo.address);
+  const theirs = accountSeal(invoice.payTo.address);
   const paid = getCreatedResources(parameters).find(
     (o) => o.resource.valueRef === theirs.valueRef && o.resource.quantity === amount
   );
@@ -182,51 +182,23 @@ export async function payPractice(
   };
 }
 
-function expectedOwner(address: string): { valueRef: string; nkCommitment: string } {
-  const keys = decodePayAddress(address);
-  const valueRef = calculateValueRefFromAuth(
-    new AuthorityVerifyingKey(keys.authorityPublicKey),
-    toHex(keys.encryptionPublicKey)
-  );
-  return {
-    valueRef: toBase64(new Uint8Array(valueRef.toBytes())),
-    nkCommitment: toBase64(keys.nullifierKeyCommitment),
-  };
-}
+const claimOf = (r: Receipt): PaymentClaim => ({
+  symbol: r.currency,
+  amountRaw: parseUnits(r.amount, BSC_TOKENS[r.currency].decimals),
+  payAddress: r.paidTo,
+  code: r.code,
+  opening: r.opening,
+});
 
-const sameBytes = (a: string, b: string): boolean => toHex(fromBase64(a)) === toHex(fromBase64(b));
-
-export interface ReceiptCheck {
-  codeMatches: boolean;
-  accountMatches: boolean;
-  currencyMatches: boolean;
-}
-
-/**
- * Recomputes the payment code from the receipt. Changing the amount changes the
- * code; the account and currency are compared with the values sealed inside it.
- */
-export async function checkReceipt(receipt: Receipt): Promise<ReceiptCheck> {
+/** Was the receipt edited? Its payment code is worked out again from the amount, the currency and the account. */
+export async function checkReceipt(receipt: Receipt): Promise<CodeCheck> {
   await load();
-  try {
-    const token = BSC_TOKENS[receipt.currency];
-    const code = Resource.decode({
-      ...receipt.opening,
-      isEphemeral: false,
-      quantity: parseUnits(receipt.amount, token.decimals),
-    })
-      .commitment()
-      .toHex();
-    const owner = expectedOwner(receipt.paidTo);
-    const label = calculateLabelRef(BSC_ANOMA_ERC20_FORWARDER, token.address);
-    return {
-      codeMatches: code === receipt.code,
-      accountMatches:
-        sameBytes(receipt.opening.valueRef, owner.valueRef) &&
-        sameBytes(receipt.opening.nkCommitment, owner.nkCommitment),
-      currencyMatches: sameBytes(receipt.opening.labelRef, toBase64(new Uint8Array(label.toBytes()))),
-    };
-  } catch {
-    return { codeMatches: false, accountMatches: false, currencyMatches: false };
-  }
+  return checkPaymentCode(claimOf(receipt));
+}
+
+/** Is the payment on this receipt really in the transaction it names? */
+export function matchReceipt(receipt: Receipt, settlement: Settlement): ChainMatch {
+  if (!receipt.chain) throw new Error('A practice receipt has no transaction.');
+  const { seal, tie } = receipt.chain;
+  return matchToChain({ ...claimOf(receipt), boundTo: tieText(receipt.number, seal), tie }, settlement);
 }

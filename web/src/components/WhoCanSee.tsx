@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { PracticePayment } from '../lib/anomapay';
 import { displayAmount, linkTo, type Invoice } from '../lib/invoice';
+import type { Receipt } from '../lib/receipt';
 import type { Payment } from '../lib/store';
 import { FACTS, VIEWERS, sights, type ViewerId } from '../lib/visibility';
 import { contentsFor, ordinaryTransferContents } from './contents';
@@ -30,8 +31,10 @@ export function WhoCanSee({
   const [ordinary, setOrdinary] = useState(false);
   const [withDetails, setWithDetails] = useState(false);
   const practice = payment.kind === 'practice' ? payment : null;
-  const viewers = practice ? VIEWERS : VIEWERS.filter((v) => v !== 'accountant');
-  const table = sights(withDetails);
+  const wallet = payment.kind === 'wallet' ? payment : null;
+  const receipt = (practice ?? wallet)?.receipt;
+  const viewers = receipt ? VIEWERS : VIEWERS.filter((v) => v !== 'accountant');
+  const table = sights(withDetails, wallet !== null);
 
   const name: Record<ViewerId, string> = {
     freelancer: invoice.from,
@@ -52,11 +55,17 @@ export function WhoCanSee({
   return (
     <div className="result">
       <h1 tabIndex={-1}>
-        {practice ? 'Practice payment done. Here’s who could see it.' : 'Marked as paid. Here’s who can see it.'}
+        {practice
+          ? 'Practice payment done. Here’s who could see it.'
+          : wallet
+            ? 'Paid from your wallet. Here’s who can see it.'
+            : 'Marked as paid. Here’s who can see it.'}
       </h1>
       <p className="lede">
         {practice ? (
           'No real money moved. Pick a person to see their copy of this invoice, as it would look if the payment were real.'
+        ) : wallet ? (
+          `Send ${invoice.from} the receipt link. It opens a page that finds this payment on BNB Chain and shows that it paid this invoice.`
         ) : (
           <>
             This page can’t look inside AnomaPay, so {invoice.from} should check that the money arrived.{' '}
@@ -66,7 +75,8 @@ export function WhoCanSee({
           </>
         )}
       </p>
-      {!practice && <ChainCheck invoice={invoice} />}
+      {wallet && receipt && <ReceiptActions invoice={invoice} receipt={receipt} withDetails={withDetails} />}
+      {!receipt && <ChainCheck invoice={invoice} />}
 
       <div className="viewer-layout">
         <fieldset className="viewers">
@@ -89,7 +99,7 @@ export function WhoCanSee({
             contents={
               showOrdinary
                 ? ordinaryTransferContents(invoice, payment.paidOn)
-                : contentsFor(viewer, invoice, payment.paidOn, withDetails)
+                : contentsFor(viewer, invoice, payment.paidOn, withDetails, wallet !== null)
             }
             copyName={
               showOrdinary
@@ -107,6 +117,7 @@ export function WhoCanSee({
               ordinary={showOrdinary}
               invoice={invoice}
               practice={practice}
+              fromWallet={wallet !== null}
             />
           </div>
           {viewer === 'public' && (
@@ -122,7 +133,7 @@ export function WhoCanSee({
             </label>
           )}
           {viewer === 'accountant' && practice && (
-            <ReceiptActions invoice={invoice} payment={practice} withDetails={withDetails} />
+            <ReceiptActions invoice={invoice} receipt={practice.receipt} withDetails={withDetails} />
           )}
         </div>
       </div>
@@ -186,11 +197,13 @@ function Caption({
   ordinary,
   invoice,
   practice,
+  fromWallet,
 }: {
   viewer: ViewerId;
   ordinary: boolean;
   invoice: Invoice;
   practice: PracticePayment | null;
+  fromWallet: boolean;
 }): ReactNode {
   if (ordinary) {
     return (
@@ -218,6 +231,9 @@ function Caption({
         </p>
       );
     case 'public':
+      if (fromWallet) {
+        return <p>People can see which wallet paid, how much and when. They can’t see who was paid, or what for.</p>;
+      }
       return (
         <>
           <p>
@@ -243,15 +259,15 @@ function Caption({
 
 function ReceiptActions({
   invoice,
-  payment,
+  receipt,
   withDetails,
 }: {
   invoice: Invoice;
-  payment: PracticePayment;
+  receipt: Receipt;
   withDetails: boolean;
 }) {
   const link = linkTo('receipt', {
-    ...payment.receipt,
+    ...receipt,
     ...(withDetails ? { details: { from: invoice.from, client: invoice.client, work: invoice.work } } : {}),
   });
   return (

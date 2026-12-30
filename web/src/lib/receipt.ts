@@ -1,3 +1,4 @@
+import type { WalletTie } from '../../../src/paymentReceipt';
 import { displayDate, parseAmount, type Currency } from './invoice';
 
 export interface Receipt {
@@ -11,6 +12,8 @@ export interface Receipt {
   code: string;
   /** The sealed values behind that code. They cannot be used to spend the money. */
   opening: Record<'logicRef' | 'labelRef' | 'valueRef' | 'nonce' | 'randSeed' | 'nkCommitment', string>;
+  /** Only on a payment made from a wallet on this page: where to find it on BNB Chain, and for which invoice. */
+  chain?: { hash: string | null; seal: string; tie: WalletTie };
   /** Added only when the sender chooses to. */
   details?: { from: string; client: string; work: string };
 }
@@ -23,6 +26,7 @@ export function readReceipt(raw: unknown): Receipt | null {
   const o = r.opening;
   const amount = typeof r.amount === 'string' ? parseAmount(r.amount) : null;
   const d = r.details;
+  const c = r.chain;
   if (
     !amount ||
     !text(r.number, 32) ||
@@ -32,6 +36,8 @@ export function readReceipt(raw: unknown): Receipt | null {
     !text(r.paidTo, 400) ||
     !text(r.code, 80) ||
     ![o.logicRef, o.labelRef, o.valueRef, o.nonce, o.randSeed, o.nkCommitment].every((v) => text(v, 100)) ||
+    (c !== undefined &&
+      !(c && text(c.seal, 66) && /^0x[0-9a-fA-F]{64}$/.test(c.hash ?? '') && c.tie && text(c.tie.wallet, 42) && text(c.tie.key, 100) && text(c.tie.randSeed, 100))) ||
     (d !== undefined && !(d && text(d.from, 60) && text(d.client, 60) && text(d.work, 160)))
   ) {
     return null;

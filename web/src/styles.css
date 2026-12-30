@@ -345,6 +345,46 @@ select {
   margin-top: 14px;
 }
 
+/* ---------- paying from a wallet ---------- */
+
+.from-wallet {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  vertical-align: 2px;
+}
+
+.terms {
+  margin: 14px 0 4px;
+}
+
+.terms > div {
+  display: grid;
+  grid-template-columns: 10.5rem minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.terms dt {
+  color: var(--ink-soft);
+}
+
+.terms dd {
+  margin: 0;
+  font-weight: 600;
+}
+
 /* ---------- buttons and forms ---------- */
 
 .btn {

@@ -16,8 +16,14 @@ export function invoiceContents(i: Invoice): PaperContents {
 }
 
 /** The same invoice as one viewer would see it, taken from the visibility table. */
-export function contentsFor(viewer: ViewerId, i: Invoice, paidOn: string, receiptHasDetails: boolean): PaperContents {
-  const s = sights(receiptHasDetails)[viewer];
+export function contentsFor(
+  viewer: ViewerId,
+  i: Invoice,
+  paidOn: string,
+  receiptHasDetails: boolean,
+  fromWallet = false
+): PaperContents {
+  const s = sights(receiptHasDetails, fromWallet)[viewer];
   const names = s.parties.level === 'yes';
   const code = viewer === 'anomapay' ? 'Account code, no name' : null;
   const showsAmount = s.amount.level !== 'no';
@@ -26,7 +32,7 @@ export function contentsFor(viewer: ViewerId, i: Invoice, paidOn: string, receip
     dateLabel: 'Paid',
     date: paidOn,
     from: names ? i.from : code,
-    client: names ? i.client : code,
+    client: names ? i.client : viewer === 'public' && fromWallet ? 'Full wallet address' : code,
     work: s.work.level === 'yes' ? i.work : null,
     amount: showsAmount ? i.amount : null,
     currency: showsAmount ? i.currency : null,

@@ -1,8 +1,9 @@
 /** Invoices kept in this browser. Nothing here leaves the device. */
 import type { PracticeKey, PracticePayment } from './anomapay';
 import { readInvoice, type Invoice } from './invoice';
+import type { WalletPayment } from './wallet';
 
-export type Payment = PracticePayment | { kind: 'marked'; paidOn: string };
+export type Payment = PracticePayment | WalletPayment | { kind: 'marked'; paidOn: string };
 
 export interface SavedInvoice {
   invoice: Invoice;

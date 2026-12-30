@@ -5,6 +5,7 @@ import { displayAmount, displayDate, isoDate, type Invoice } from '../lib/invoic
 import { find, save, type Payment } from '../lib/store';
 import { invoiceContents } from './contents';
 import { InvoicePaper } from './InvoicePaper';
+import { PayFromWallet } from './PayFromWallet';
 import { CopyButton, Problem } from './ui';
 
 export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (payment: Payment) => void }) {
@@ -123,6 +124,8 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
             <p className="hint">Only pay if you were expecting this. Anyone can make an invoice link.</p>
           </>
         )}
+
+        <PayFromWallet invoice={invoice} onPaid={onPaid} />
 
         {(problem === 'load' || problem === 'other') && (
           <Problem

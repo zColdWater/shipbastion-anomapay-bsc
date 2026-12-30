@@ -6,8 +6,8 @@
  * SITE_DIR   folder with the built page (default ../docs)
  * SHOTS_DIR  save screenshots here (default: none)
  * FIXTURES   default ../test/fixtures/settlements.json
- * Needs Playwright and `npm run build`. Uses only a local server. BNB Chain nodes are
- * simulated, and a request to any other host fails the test.
+ * Needs Playwright and `npm run build`. Uses only a local server. BNB Chain nodes, the wallet and
+ * AnomaPay's service are simulated, and a request to any other host fails the test.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,6 +17,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPersonaIdentity, initAnomaArmNode, readRequestLink } from '../dist/node.js';
+import { openFork } from '../test/helpers/fork.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
 const BROWSERS = (process.env.BROWSERS ?? 'chromium').split(',').map((b) => b.trim());
@@ -351,7 +352,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
         [null, /no record of this code/],
         [{ ...real, status: '0x0' }, /This transaction failed/],
         [{ ...real, logs: [] }, /isn’t an AnomaPay payment/],
-        [CHAIN.deposit.receipt, /This is a public deposit, not a payment/],
+        [CHAIN.deposit.receipt, /This moved money into AnomaPay/],
         [real, /This payment is private/],
       ]) {
         answer = next;
@@ -417,7 +418,7 @@ for (const kind of BROWSERS) {
           // Earlier on the same day is still too old, and an unknown time is never taken for a good one.
           ['private-one-hour-before', CHAIN.private.receipt, -HOUR, PRIVATE, TOO_OLD, [false, true]],
           ['private-time-unknown', CHAIN.private.receipt, null, PRIVATE, 'We couldn’t read when it was made.', [false, true]],
-          ['deposit-after', CHAIN.deposit.receipt, 0, 'This is a public deposit, not a payment.', 'The invoice still needs to be paid.', [true, true]],
+          ['deposit-after', CHAIN.deposit.receipt, 0, 'This moved money into AnomaPay.', 'This doesn’t show who it was for.', [true, true]],
         ]) {
           receipt = next;
           paidAt = when === null ? null : Date.now() + when;
@@ -446,6 +447,190 @@ for (const kind of BROWSERS) {
         }
         await context.close();
       }
+    } finally {
+      await browser.close();
+      await new Promise((ok) => server.close(ok));
+    }
+  });
+}
+
+/**
+ * Real-money path, with pretend money: the page talks to a local copy of BNB Chain (test/helpers/fork.mjs)
+ * through a wallet with a throwaway key, and to a stand-in for AnomaPay's service.
+ */
+const PAYEE_WALLET = `0x${'22'.repeat(20)}`;
+const USDC = '0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d';
+const cents = (n) => BigInt(Math.round(n * 100)) * 10n ** 16n;
+
+for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', PHONE]]) {
+  test(`pay from a wallet, on a copy of BNB Chain, ${kind}, ${name}`, async () => {
+    const { server, base } = await serve();
+    const browser = await playwright[kind].launch();
+    const fork = await openFork();
+    try {
+      const context = await browser.newContext(options(kind, viewport));
+      const problems = [], outside = [];
+      let wallet, service, node = (method, params) => fork.node(method, params);
+      await context.exposeFunction('testWallet', async (request) => {
+        try { return { result: (await wallet.request(request)) ?? null }; } catch (e) { return { error: { code: e.code, message: e.message } }; }
+      });
+      const withWallet = () => {
+        window.ethereum = { request: async (r) => { const { result, error } = await window.testWallet(r); if (error) throw Object.assign(new Error(error.message), { code: error.code }); return result; } };
+      };
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+      await context.route('https://pay.v2.prod.heliax.app/**', async (route) => {
+        const r = route.request();
+        const { status, body } = await service.handle(r.method(), new URL(r.url()).pathname, r.postDataJSON() ?? undefined);
+        return route.fulfill({ status, json: body, headers: cors });
+      });
+      await context.route('https://bsc-dataseed*/**', async (route) => {
+        const { method, params } = route.request().postDataJSON();
+        return route.fulfill({ json: { jsonrpc: '2.0', id: 1, result: await node(method, params) }, headers: cors });
+      });
+      context.on('request', (r) => { if (!r.url().startsWith(base.replace('/app/', '')) && !r.url().startsWith('data:')) outside.push(new URL(r.url()).host); });
+      const watch = (p) => { p.on('pageerror', (e) => problems.push(e.message)); return p; };
+      const shot = async (p, n, fullPage = true) => {
+        if (!SHOTS) return;
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await p.waitForTimeout(300);
+        await p.screenshot({ path: path.join(SHOTS, `${kind === 'chromium' ? '' : `${kind}-`}${name}-${n}.png`), fullPage });
+      };
+      const plain = async (p, where) => {
+        assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${where}: scrolls sideways`);
+        const text = await p.evaluate(() => { const c = document.body.cloneNode(true); c.querySelectorAll('details').forEach((d) => d.remove()); return c.innerText ?? c.textContent; });
+        assert.equal(BANNED.exec(text)?.[0], undefined, `${where}: cryptography word`);
+      };
+
+      /** The freelancer makes a real invoice; the client opens the link in a browser of their own. */
+      const freelancer = watch(await context.newPage());
+      const invoice = async (amount) => {
+        await freelancer.goto(base);
+        await freelancer.getByLabel('Amount', { exact: true }).fill(amount);
+        await freelancer.getByRole('radio', { name: /My AnomaPay account/ }).check();
+        await freelancer.getByLabel(/request link or address/).fill(PAYEE);
+        await freelancer.getByTestId('create').click();
+        const link = await freelancer.getByTestId('invoice-link').inputValue();
+        await freelancer.evaluate(() => { location.hash = ''; });
+        return link;
+      };
+      const client = async (link, { rules, serviceRules, funds = 10, hasWallet = true } = {}) => {
+        const p = watch(await context.newPage());
+        wallet = fork.wallet(rules);
+        service = fork.service(serviceRules);
+        await fork.fund(USDC, wallet.address, cents(funds));
+        if (hasWallet) await p.addInitScript(withWallet);
+        await p.goto(link);
+        await p.getByRole('heading', { name: /Pay from your wallet/ }).waitFor();
+        return p;
+      };
+      const button = (p) => p.getByTestId('wallet-pay');
+
+      // Above the limit there is nothing to press
+      let page = await client(await invoice('5.01'));
+      await page.getByText('This invoice is above that.').waitFor();
+      assert.equal(await button(page).count(), 0);
+      await page.close();
+
+      // The whole way: connect, read the terms, allow, sign, done
+      const link = await invoice('3.25');
+      page = await client(link, { rules: { chainId: '0x1' } });
+      assert.deepEqual(wallet.asked, [], 'the wallet is not touched before the press');
+      assert.deepEqual(outside, [], 'and nobody else is asked');
+      await button(page).click();
+      const terms = page.getByTestId('wallet-terms');
+      await terms.waitFor();
+      const read = await terms.innerText();
+      for (const s of ['3.25 USDC', '0.00 USDC', 'Your wallet and the amount', 'That it went to Sample Studio, or what for']) assert.ok(read.includes(s), `the terms say ${s}`);
+      assert.equal(wallet.asked.some((m) => /send|sign/i.test(m)), false, 'nothing to agree to before the terms');
+      await plain(page, 'wallet terms'); await shot(page, '10-wallet-terms');
+      await button(page).click();
+      await page.getByRole('heading', { name: 'Paid from your wallet. Here’s who can see it.' }).waitFor({ timeout: 30_000 });
+      assert.equal(await fork.balance(USDC, wallet.address), cents(6.75));
+      const paper = await page.getByTestId('paper').innerText();
+      assert.ok(paper.includes('3.25') && paper.includes('Full wallet address'), 'the public copy shows wallet and amount');
+      assert.ok(!paper.includes('Sample Studio') && !paper.includes('Landing page'));
+      await plain(page, 'wallet result'); await shot(page, '10-wallet-paid');
+      const receipt = await page.getByTestId('open-receipt').first().getAttribute('href');
+      await page.reload();
+      await page.getByRole('heading', { name: /Paid from your wallet/ }).waitFor();
+      await page.close();
+
+      // The freelancer opens the receipt: the page finds the payment and their own invoice on the chain
+      const open = async (href) => { const p = watch(await context.newPage()); await p.goto(href); await p.getByTestId('receipt-title').getByText(/changed/).waitFor(); return p; };
+      const verdict = async (p) => { await p.getByTestId('receipt-check').click(); await p.getByTestId('receipt-title').getByText(/was paid|doesn’t show/).waitFor(); return p.locator('main section').innerText(); };
+      const before = outside.length;
+      page = await open(receipt);
+      assert.equal(outside.length, before, 'nothing is asked before the press');
+      const paid = await verdict(page);
+      assert.match(paid, /This invoice was paid/);
+      assert.match(paid, /3\.25 USDC reached the account on this receipt/);
+      assert.ok(paid.includes(PAYEE.slice(0, 10)) && paid.includes(PAYEE.slice(-10)) && paid.includes('the invoice you made for Example Client Ltd'));
+      await plain(page, 'paid receipt'); await shot(page, '11-receipt-paid');
+      await page.close();
+
+      // Edited receipts and other transactions are refused
+      const edit = (href, change) => freelancer.evaluate(([href, change]) => {
+        const v = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(href.split('#receipt=')[1].split('.')[0].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
+        const { chain, ...rest } = change;
+        const b = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ ...v, ...rest, chain: { ...v.chain, ...chain } })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        let h = 0x811c9dc5;
+        for (let i = 0; i < b.length; i++) { h ^= b.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+        return `${href.split('#')[0]}#receipt=${b}.${(h >>> 0).toString(36)}`;
+      }, [href, change]);
+      for (const change of [{ amount: '4.25' }, { currency: 'USDT' }, { paidTo: SOMEONE }]) {
+        page = await open(await edit(receipt, change));
+        await page.getByRole('heading', { name: 'This receipt was changed' }).waitFor();
+        assert.equal(await page.getByTestId('receipt-check').count(), 0);
+        await page.close();
+      }
+      const elsewhere = await fork.send({ from: PAYEE_WALLET, to: USDC, data: `0x70a08231${'0'.repeat(64)}` });
+      for (const [change, want] of [
+        [{ number: 'INV-1' }, /made for another invoice/],
+        [{ chain: { hash: elsewhere.hash } }, /this payment isn’t in it/],
+        [{ chain: { hash: `0x${'cd'.repeat(32)}` } }, /no record of the transaction/],
+      ]) {
+        page = await open(await edit(receipt, change));
+        const text = await verdict(page);
+        assert.match(text, want);
+        assert.equal(await page.getByTestId('receipt-title').innerText(), 'This receipt doesn’t show a payment');
+        if (change.number) { await plain(page, 'refused receipt'); await shot(page, '11-receipt-refused'); }
+        await page.close();
+      }
+
+      // Everything that can stop it before the hand-over says so, and moves nothing
+      for (const [what, setup, want] of [
+        ['no-wallet', { hasWallet: false }, /No wallet found in this browser/],
+        ['region', { serviceRules: { status: 451 } }, /AnomaPay isn’t offered where you are/],
+        ['down', { serviceRules: { status: 503 } }, /service didn’t accept it/],
+        ['fee', { serviceRules: { fee: { baseFee: '1', percentageFee: '0' } } }, /now asks a fee/],
+        ['empty', { funds: 1 }, /doesn’t hold 3\.25 USDC/],
+        ['refused', { rules: { refuse: 'eth_signTypedData_v4' } }, /You said no in your wallet/],
+      ]) {
+        page = await client(await invoice('3.25'), setup);
+        await button(page).click();
+        await page.getByTestId('wallet-terms').or(page.getByRole('alert')).first().waitFor();
+        if (await page.getByTestId('wallet-terms').count()) await button(page).click();
+        await page.getByRole('alert').getByText(want).waitFor();
+        assert.equal(await fork.balance(USDC, wallet.address), cents(setup.funds ?? 10), `${what}: nothing moved`);
+        if (what === 'refused') await shot(page, '10-wallet-refused');
+        await page.close();
+      }
+
+      // The answer is lost after the hand-over: the page never offers to pay again, also after a reload
+      page = await client(await invoice('3.25'), { serviceRules: { loseReply: true } });
+      await button(page).click();
+      await page.getByTestId('wallet-terms').waitFor();
+      await button(page).click();
+      await page.getByRole('heading', { name: 'Don’t pay this again yet' }).waitFor();
+      await plain(page, 'waiting'); await shot(page, '10-wallet-waiting');
+      await page.reload();
+      await page.getByRole('heading', { name: 'Don’t pay this again yet' }).waitFor();
+      assert.equal(await page.getByRole('button', { name: /Pay again/ }).count(), 0);
+      assert.equal(await button(page).count(), 0);
+      await page.close();
+
+      assert.deepEqual(problems, [], 'page errors');
+      assert.deepEqual([...new Set(outside)].filter((h) => h !== 'pay.v2.prod.heliax.app' && !h.startsWith('bsc-dataseed')), [], 'requests to other hosts');
     } finally {
       await browser.close();
       await new Promise((ok) => server.close(ok));

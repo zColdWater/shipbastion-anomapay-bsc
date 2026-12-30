@@ -2,6 +2,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { ANOMAPAY_APP_URL } from '../../src/constants';
 import { LIVE_PROOF as PROOF, type LiveProof } from '../../src/liveProof';
 import { CreateInvoice } from './components/CreateInvoice';
+import { WalletWaiting } from './components/PayFromWallet';
 import { PayInvoice } from './components/PayInvoice';
 import { ReceiptPage } from './components/ReceiptPage';
 import { SendInvoice } from './components/SendInvoice';
@@ -65,7 +66,8 @@ export function App() {
   const paid = payment ?? (invoice ? find(invoice)?.payment : undefined);
   useEffect(() => setPayment(undefined), [hash]);
 
-  const showsResult = route.page === 'pay' && Boolean(paid);
+  const waiting = route.page === 'pay' && paid?.kind === 'wallet' && !paid.hash ? paid : null;
+  const showsResult = route.page === 'pay' && Boolean(paid) && !waiting;
   const step = route.page === 'create' || route.page === 'send' ? 0 : route.page === 'pay' ? (showsResult ? 2 : 1) : -1;
 
   // Move to the top and to the new heading whenever the screen changes.
@@ -132,7 +134,17 @@ export function App() {
           {route.page === 'create' && <CreateInvoice onCreated={(i) => go('send', i)} />}
           {route.page === 'send' && <SendInvoice invoice={route.invoice} />}
           {route.page === 'pay' &&
-            (paid ? (
+            (waiting ? (
+              <WalletWaiting
+                invoice={route.invoice}
+                payment={waiting}
+                onChange={(next) => {
+                  const saved = find(route.invoice);
+                  if (saved) save({ ...saved, payment: next });
+                  setPayment(next);
+                }}
+              />
+            ) : paid ? (
               <WhoCanSee
                 invoice={route.invoice}
                 payment={paid}

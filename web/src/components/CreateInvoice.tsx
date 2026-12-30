@@ -18,9 +18,12 @@ import {
   type PayTo,
 } from '../lib/invoice';
 import { clearAll, loadAll, save, storageBlocked, type SavedInvoice } from '../lib/store';
+import { WALLET_LIMIT } from '../lib/wallet';
 import { InvoicePaper } from './InvoicePaper';
 import { Opening } from './Opening';
 import { Problem } from './ui';
+
+const STATUS = { practice: 'Practice paid', wallet: 'Paid from a wallet', marked: 'Marked as paid' };
 
 const ORDER: DraftField[] = ['from', 'client', 'work', 'amount', 'due', 'payTarget'];
 
@@ -231,7 +234,7 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
                 />
                 <span>
                   <strong>My AnomaPay account</strong>
-                  Your client pays you for real, inside AnomaPay.
+                  Your client pays you for real, in AnomaPay or, for small amounts, from any wallet.
                 </span>
               </label>
             </fieldset>
@@ -246,7 +249,7 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
                   value={draft.payTarget}
                   onChange={(e) => set('payTarget', e.target.value)}
                 />,
-                'You get this from your account at anomapay.app.'
+                `You get this from your account at anomapay.app. With the address, your client can also pay up to ${WALLET_LIMIT} ${draft.currency} from an ordinary wallet (beta).`
               )}
 
             {failed === 'form' && (
@@ -343,7 +346,7 @@ function SavedList({ onOpen }: { onOpen: (invoice: Invoice) => void }) {
                     {displayAmount(invoice.amount)} {invoice.currency}
                   </strong>
                   <small>
-                    {payment?.kind === 'practice' ? 'Practice paid' : payment ? 'Marked as paid' : 'Not paid yet'}
+                    {payment ? STATUS[payment.kind] : 'Not paid yet'}
                   </small>
                 </span>
               </button>

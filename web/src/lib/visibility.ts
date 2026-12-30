@@ -36,15 +36,16 @@ const yes = (text = 'Yes'): Sight => ({ level: 'yes', text });
 const no = (text = 'No'): Sight => ({ level: 'no', text });
 const part = (text: string): Sight => ({ level: 'part', text });
 
-export function sights(receiptHasDetails: boolean): Record<ViewerId, Record<FactId, Sight>> {
+/** `fromWallet`: paid straight from an ordinary wallet, which puts that wallet and the amount in public. */
+export function sights(receiptHasDetails: boolean, fromWallet = false): Record<ViewerId, Record<FactId, Sight>> {
   return {
     freelancer: { work: yes(), parties: yes(), amount: yes(), when: yes(), rest: yes() },
     client: { work: yes(), parties: yes(), amount: yes(), when: yes(), rest: no() },
     public: {
       work: no(),
-      parties: no(),
-      amount: no(),
-      when: part('Only that some private payment was made'),
+      parties: fromWallet ? part('Only the wallet that paid') : no(),
+      amount: fromWallet ? yes() : no(),
+      when: fromWallet ? yes() : part('Only that some private payment was made'),
       rest: part('Only money moved in or out of AnomaPay'),
     },
     anomapay: {
