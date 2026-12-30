@@ -6,8 +6,8 @@
  * client back, behind one interface with two implementations:
  *
  *   createHttpBackend  mode 'live'  talks to a real AnomaPay service. The caller names the
- *                                   address; the page uses ANOMAPAY_SERVICE_URL, the one
- *                                   AnomaPay's own web app uses.
+ *                                   address. ANOMAPAY_SERVICE_URL is the one AnomaPay's own
+ *                                   web app uses; the published page does not contain it.
  *   createDemoBackend  mode 'demo'  runs in memory. Nothing is sent, no money moves, and it
  *                                   never returns a transaction hash.
  *
