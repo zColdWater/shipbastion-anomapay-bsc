@@ -5,9 +5,9 @@
  * client that sends it (the `./api` entry was removed in 1.0.0). This file puts a typed
  * client back, behind one interface with two implementations:
  *
- *   createHttpBackend  mode 'live'  talks to a real AnomaPay service. There is no default
- *                                   address: Anoma's docs say outside apps get access from
- *                                   Heliax, so the caller must supply the URL it was given.
+ *   createHttpBackend  mode 'live'  talks to a real AnomaPay service. The caller names the
+ *                                   address; the page uses ANOMAPAY_SERVICE_URL, the one
+ *                                   AnomaPay's own web app uses.
  *   createDemoBackend  mode 'demo'  runs in memory. Nothing is sent, no money moves, and it
  *                                   never returns a transaction hash.
  *
@@ -116,8 +116,9 @@ const bscSchema = z.object({
   transferLogicVerifyingKey: hex(32),
   forwarderAddress: address,
   percentageFee: z.number(),
-  baseFee: z.number(),
-  resourceFee: z.number(),
+  // Optional: the service stopped sending these two (seen on 30 December 2026).
+  baseFee: z.number().default(0),
+  resourceFee: z.number().default(0),
   feeDiscoveryPk: hex(33),
   feeEncryptionPk: hex(33),
   feeAuthorityPk: hex(33),

@@ -129,7 +129,7 @@ export class PaymentUnknownError extends Error {
   }
 }
 
-const alreadySent = new WeakSet<PreparedPayment>();
+const alreadySent = new WeakSet<object>();
 
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -145,16 +145,18 @@ const pause = (ms: number, signal?: AbortSignal) =>
 
 export async function submitPayment(params: {
   backend: AnomaPayBackend;
-  payment: PreparedPayment;
+  payment: Pick<PreparedPayment, 'mode' | 'totalRaw' | 'parameters'>;
   /** The total the person saw and agreed to. Must equal `payment.totalRaw`. */
   confirmedTotalRaw: bigint;
   liveLimitRaw?: bigint;
   pollMs?: number;
   timeoutMs?: number;
+  /** Called once, as soon as the service has the payment and gave it a number. */
+  onAccepted?: (requestId: string) => void;
   onStatus?: (status: PaymentStatus['status']) => void;
   signal?: AbortSignal;
 }): Promise<PaymentOutcome> {
-  const { backend, payment, onStatus, signal } = params;
+  const { backend, payment, signal } = params;
   if (payment.mode !== backend.mode) {
     throw new Error(`This payment was prepared for ${payment.mode} mode, not ${backend.mode} mode.`);
   }
@@ -181,6 +183,20 @@ export async function submitPayment(params: {
     );
   }
 
+  params.onAccepted?.(requestId);
+  return waitForPayment({ ...params, requestId });
+}
+
+/** Asks for the outcome of a payment that was already handed over. Sends nothing new. */
+export async function waitForPayment(params: {
+  backend: AnomaPayBackend;
+  requestId: string;
+  pollMs?: number;
+  timeoutMs?: number;
+  onStatus?: (status: PaymentStatus['status']) => void;
+  signal?: AbortSignal;
+}): Promise<PaymentOutcome> {
+  const { backend, requestId, onStatus, signal } = params;
   const deadline = Date.now() + (params.timeoutMs ?? 10 * 60_000);
   let last: PaymentStatus['status'] | null = null;
   while (Date.now() < deadline && !signal?.aborted) {
@@ -212,7 +228,7 @@ export async function submitPayment(params: {
 /* Moving USDC/USDT into the private pool                              */
 /* ------------------------------------------------------------------ */
 
-const PERMIT2_TYPES = {
+export const PERMIT2_TYPES = {
   PermitWitnessTransferFrom: [
     { name: 'permitted', type: 'TokenPermissions' },
     { name: 'spender', type: 'address' },

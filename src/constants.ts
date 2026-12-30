@@ -42,6 +42,16 @@ export const ANOMA_BSC_GENERIC_CALL_VK =
 export const ANOMAPAY_APP_URL = 'https://anomapay.app/enter';
 
 /**
+ * The service behind AnomaPay's own web app: it makes the proof and sends the payment.
+ *
+ * Read on 30 December 2026: it answers without a key and accepts requests from other sites,
+ * but Anoma's guide for developers still says to ask Heliax for access, and it refuses some
+ * regions (answer 451, which this project passes on and does not work around).
+ * Set this to null and rebuild the page to switch "Pay from your wallet" off.
+ */
+export const ANOMAPAY_SERVICE_URL: string | null = 'https://pay.v2.prod.heliax.app';
+
+/**
  * Public nodes that still return receipts for payments made days ago and answer browsers
  * (open CORS). `BSC_RPC_URL` refuses receipts older than a few hours.
  */
