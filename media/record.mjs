@@ -21,6 +21,8 @@ const OUT = path.resolve(process.argv[2] ?? path.join(HERE, 'frames'));
 const FPS = 30;
 const VIEW = { width: 1280, height: 593 };
 const READ = 14; // characters per second a caption may ask of the reader, at most
+/** The private payment behind the page's first button, made by a stranger on 28 December 2026 (web/src/components/Opening.tsx). */
+const EXAMPLE_PAYMENT = '0x79385c62cbe04e6d722fae0d48f439e225ce64cb6d98493e899ae388561dfe11';
 
 fs.mkdirSync(path.join(OUT, 'img'), { recursive: true });
 
@@ -266,11 +268,10 @@ cut();
 say('Now we edit the link to say 9,200 instead of 1,200. The page catches it.');
 await settle(5);
 
-// ---------- 6. A real payment: one button in AnomaPay, or a wallet ----------
+// ---------- 6. A real invoice: one button in AnomaPay, and a check afterwards ----------
 await page.goto(base);
 await tryIt.waitFor();
 const account = await page.evaluate(() => /"address":"([^"]+)"/.exec(Object.values(localStorage).join(' '))?.[1]);
-await page.getByLabel('Amount', { exact: true }).fill('3.25');
 const real = page.getByRole('radio', { name: /My AnomaPay account/ });
 await page.evaluate((y) => window.scrollTo(0, y), await scrollFor(real, 250));
 cut(14);
@@ -286,17 +287,41 @@ await target.fill(account); // a throwaway sample account
 await hold(0.9);
 await scrollTo(await scrollFor(create, 560, 'bottom'), 0.6);
 await click(create, 0.7);
-await page.getByTestId('open-as-client').click();
+const asClient = page.getByTestId('open-as-client');
+await asClient.waitFor();
+const sent = page.url();
+await page.goto(await asClient.getAttribute('href'));
 await page.getByTestId('mark-paid').waitFor();
 cut();
 say('Your client presses one button, and AnomaPay opens with the account and amount filled in.');
 await point(page.getByTestId('pay-in-app'), 0.9, 0.8);
 await settle(4);
-say('New: small amounts straight from an ordinary wallet. Not used with real money yet.');
-const wallet = page.locator('.from-wallet');
-await scrollTo(await scrollFor(wallet, 520, 'bottom'), 1);
-await point(page.getByTestId('wallet-pay'), 0.7, 0.8);
-await settle(4);
+
+// Back on the invoice, the same stranger's payment is looked up again. It is older than this invoice, and the page says so.
+await page.goto(sent);
+await asClient.waitFor();
+const code = page.getByLabel(/Check a payment on BNB Chain/);
+await page.evaluate((y) => window.scrollTo(0, y), await scrollFor(page.locator('#afterwards'), 60));
+cut();
+cur = { x: 640, y: 420 };
+await page.mouse.move(cur.x, cur.y);
+say('Afterwards, paste a payment’s code here. We try the stranger’s payment again.');
+await click(code, 0.8, 0.3);
+await code.fill(EXAMPLE_PAYMENT);
+await settle(1.4);
+await click(page.getByTestId('chain-check'), 0.8);
+const askedAgain = Date.now();
+const checkingAgain = await grab();
+await found.waitFor({ timeout: 30_000 });
+push(checkingAgain, frames(Math.max(0.3, (Date.now() - askedAgain) / 1000))); // the real wait, not shortened
+await page.getByText('It can’t be the payment for this invoice.').waitFor();
+cut(5);
+say('It is private, but older than this invoice. So it can’t be the payment for it.');
+await glide({ x: 900, y: 200 }, 0.4); // off the text
+await scrollTo(await scrollFor(found, 560, 'bottom'), 0.6);
+await camera(fit(await boxOf(found), 24, 1.5), 0.8);
+await settle(4.5);
+await camera(WIDE, 0.4);
 
 // ---------- 7. What isn't private, and the details ----------
 await page.goto(resultUrl);
