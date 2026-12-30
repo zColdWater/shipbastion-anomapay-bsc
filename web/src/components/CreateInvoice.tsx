@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createPracticeAccount, isRealAddress, warmUp } from '../lib/anomapay';
+import { createPracticeAccount, isRealAddress, linkMismatch, warmUp } from '../lib/anomapay';
 import {
   EMPTY_DRAFT,
   EXAMPLE_DRAFT,
@@ -19,17 +19,18 @@ import {
 } from '../lib/invoice';
 import { clearAll, loadAll, save, storageBlocked, type SavedInvoice } from '../lib/store';
 import { InvoicePaper } from './InvoicePaper';
+import { Opening } from './Opening';
 import { Problem } from './ui';
 
 const ORDER: DraftField[] = ['from', 'client', 'work', 'amount', 'due', 'payTarget'];
 
 export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => void }) {
-  const [draft, setDraft] = useState<InvoiceDraft>(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<InvoiceDraft>(EXAMPLE_DRAFT);
   const [errors, setErrors] = useState<DraftErrors>({});
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  /** Which of the two ways to create an invoice is running, or failed: the button at the top or the form. */
+  const [busy, setBusy] = useState<'top' | 'form' | null>(null);
+  const [failed, setFailed] = useState<'top' | 'form' | null>(null);
   const form = useRef<HTMLFormElement>(null);
-  const createButton = useRef<HTMLButtonElement>(null);
   useEffect(warmUp, []);
 
   const set = <K extends keyof InvoiceDraft>(key: K, value: InvoiceDraft[K]) => {
@@ -44,16 +45,21 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
     return Boolean(first);
   };
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (busy || show(checkDraft(draft))) return;
-    setBusy(true);
-    setFailed(false);
+    if (!busy && !show(checkDraft(draft))) void create('form', draft);
+  };
+
+  const create = async (from: 'top' | 'form', draft: InvoiceDraft) => {
+    setBusy(from);
+    setFailed(null);
     try {
       let payTo: PayTo;
       let key: SavedInvoice['key'];
       const target = draft.payTarget.trim();
       if (draft.payMode === 'real' && isAnomaPayLink(target)) {
+        const mismatch = linkMismatch(target, parseAmount(draft.amount)!, draft.currency);
+        if (mismatch) return void show({ payTarget: mismatch });
         payTo = { kind: 'link', url: target };
       } else if (draft.payMode === 'practice') {
         const account = await createPracticeAccount();
@@ -75,9 +81,9 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
       save({ invoice, mine: true, ...(key ? { key } : {}) });
       onCreated(invoice);
     } catch {
-      setFailed(true);
+      setFailed(from);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -104,183 +110,182 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
     'aria-describedby': errors[id] || hasHint ? `${id}-note` : undefined,
   });
 
+  const blank = !(draft.from || draft.client || draft.work || draft.amount);
+
   return (
-    <div className="split">
-      <section>
-        <h1>Get paid without publishing your income</h1>
-        <p className="lede">
-          An ordinary payment on BNB Chain shows everyone the amount and both wallets. With this invoice your client
-          pays into your own AnomaPay account instead. Afterwards, this page can look the payment up and tell you whether
-          it really was private.
-        </p>
+    <>
+      <Opening
+        onTry={() => void (busy || create('top', EXAMPLE_DRAFT))}
+        trying={busy === 'top'}
+        failed={failed === 'top'}
+      />
+      <div className="split">
+        <section>
+          <form ref={form} onSubmit={submit} noValidate className="form">
+            <div className="form-head">
+              <h2>New invoice</h2>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setDraft((d) => ({ ...(blank ? EXAMPLE_DRAFT : EMPTY_DRAFT), payMode: d.payMode, payTarget: d.payTarget }));
+                  setErrors({});
+                  if (!blank) form.current?.querySelector<HTMLElement>('#from')?.focus();
+                }}
+              >
+                {blank ? 'Fill in the example' : 'Clear and write your own'}
+              </button>
+            </div>
 
-        <form ref={form} onSubmit={(e) => void submit(e)} noValidate className="form">
-          <div className="form-head">
-            <h2>New invoice</h2>
-            <button
-              type="button"
-              className="link-button"
-              onClick={() => {
-                setDraft(EXAMPLE_DRAFT);
-                setErrors({});
-                // Nothing is left to fill in, so go straight to the next step. On a phone it is off the screen.
-                createButton.current?.focus({ preventScroll: true });
-                if (matchMedia('(max-width: 860px)').matches) createButton.current?.scrollIntoView({ block: 'nearest' });
-              }}
-            >
-              Fill in an example
-            </button>
-          </div>
-
-          <div className="two">
-            {field(
-              'from',
-              'Your name or business',
-              <input
-                {...aria('from')}
-                maxLength={LIMITS.name}
-                autoComplete="organization"
-                value={draft.from}
-                onChange={(e) => set('from', e.target.value)}
-              />
-            )}
-            {field(
-              'client',
-              'Client',
-              <input
-                {...aria('client')}
-                maxLength={LIMITS.name}
-                autoComplete="off"
-                value={draft.client}
-                onChange={(e) => set('client', e.target.value)}
-              />
-            )}
-          </div>
-          {field(
-            'work',
-            'What was the work?',
-            <input
-              {...aria('work')}
-              maxLength={LIMITS.work}
-              autoComplete="off"
-              value={draft.work}
-              onChange={(e) => set('work', e.target.value)}
-            />
-          )}
-          <div className="two">
-            {field(
-              'amount',
-              'Amount',
-              <div className="amount">
+            <div className="two">
+              {field(
+                'from',
+                'Your name or business',
                 <input
-                  {...aria('amount')}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={draft.amount}
-                  onChange={(e) => set('amount', e.target.value)}
+                  {...aria('from')}
+                  maxLength={LIMITS.name}
+                  autoComplete="organization"
+                  value={draft.from}
+                  onChange={(e) => set('from', e.target.value)}
                 />
-                <select
-                  aria-label="Currency"
-                  value={draft.currency}
-                  onChange={(e) => set('currency', e.target.value as Currency)}
-                >
-                  <option>USDC</option>
-                  <option>USDT</option>
-                </select>
-              </div>
-            )}
+              )}
+              {field(
+                'client',
+                'Client',
+                <input
+                  {...aria('client')}
+                  maxLength={LIMITS.name}
+                  autoComplete="off"
+                  value={draft.client}
+                  onChange={(e) => set('client', e.target.value)}
+                />
+              )}
+            </div>
             {field(
-              'due',
-              'Due date (optional)',
+              'work',
+              'What was the work?',
               <input
-                {...aria('due')}
-                type="date"
-                min={isoDate()}
-                value={draft.due}
-                data-empty={draft.due ? undefined : ''}
-                onChange={(e) => set('due', e.target.value)}
-              />
-            )}
-          </div>
-
-          <fieldset className="choices">
-            <legend>Where should the money go?</legend>
-            <label>
-              <input
-                type="radio"
-                name="payMode"
-                checked={draft.payMode === 'practice'}
-                onChange={() => set('payMode', 'practice')}
-              />
-              <span>
-                <strong>Practice account</strong>
-                Try the whole flow. No real money, no sign-up.
-              </span>
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="payMode"
-                checked={draft.payMode === 'real'}
-                onChange={() => set('payMode', 'real')}
-              />
-              <span>
-                <strong>My AnomaPay account</strong>
-                Your client pays you for real, inside AnomaPay.
-              </span>
-            </label>
-          </fieldset>
-          {draft.payMode === 'real' &&
-            field(
-              'payTarget',
-              'Your AnomaPay request link or address',
-              <input
-                {...aria('payTarget', true)}
+                {...aria('work')}
+                maxLength={LIMITS.work}
                 autoComplete="off"
-                spellCheck={false}
-                value={draft.payTarget}
-                onChange={(e) => set('payTarget', e.target.value)}
-              />,
-              'You get this from your account at anomapay.app.'
+                value={draft.work}
+                onChange={(e) => set('work', e.target.value)}
+              />
             )}
+            <div className="two">
+              {field(
+                'amount',
+                'Amount',
+                <div className="amount">
+                  <input
+                    {...aria('amount')}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={draft.amount}
+                    onChange={(e) => set('amount', e.target.value)}
+                  />
+                  <select
+                    aria-label="Currency"
+                    value={draft.currency}
+                    onChange={(e) => set('currency', e.target.value as Currency)}
+                  >
+                    <option>USDC</option>
+                    <option>USDT</option>
+                  </select>
+                </div>
+              )}
+              {field(
+                'due',
+                'Due date (optional)',
+                <input
+                  {...aria('due')}
+                  type="date"
+                  min={isoDate()}
+                  value={draft.due}
+                  data-empty={draft.due ? undefined : ''}
+                  onChange={(e) => set('due', e.target.value)}
+                />
+              )}
+            </div>
 
-          {failed && (
-            <Problem title="The invoice wasn’t created">
-              The payment tool didn’t load. Check your connection, then press Create invoice again. What you typed is
-              still here.
-            </Problem>
-          )}
-          <button
-            ref={createButton}
-            type="submit"
-            className="btn primary wide"
-            aria-disabled={busy || undefined}
-            data-testid="create"
-          >
-            {busy ? 'Creating…' : 'Create invoice'}
-          </button>
-        </form>
-      </section>
+            <fieldset className="choices">
+              <legend>Where should the money go?</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="payMode"
+                  checked={draft.payMode === 'practice'}
+                  onChange={() => set('payMode', 'practice')}
+                />
+                <span>
+                  <strong>Practice account</strong>
+                  Try the whole flow. No real money, no sign-up.
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="payMode"
+                  checked={draft.payMode === 'real'}
+                  onChange={() => set('payMode', 'real')}
+                />
+                <span>
+                  <strong>My AnomaPay account</strong>
+                  Your client pays you for real, inside AnomaPay.
+                </span>
+              </label>
+            </fieldset>
+            {draft.payMode === 'real' &&
+              field(
+                'payTarget',
+                'Your AnomaPay request link or address',
+                <input
+                  {...aria('payTarget', true)}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={draft.payTarget}
+                  onChange={(e) => set('payTarget', e.target.value)}
+                />,
+                'You get this from your account at anomapay.app.'
+              )}
 
-      <aside className="preview" aria-label="Preview">
-        <InvoicePaper
-          draft
-          stamp={draft.payMode === 'practice' ? 'Practice' : undefined}
-          contents={{
-            number: '',
-            dateLabel: 'Date',
-            date: isoDate(),
-            from: draft.from.trim(),
-            client: draft.client.trim(),
-            work: draft.work.trim(),
-            amount: parseAmount(draft.amount) ?? '',
-            currency: draft.currency,
-          }}
-        />
-      </aside>
+            {failed === 'form' && (
+              <Problem title="The invoice wasn’t created">
+                The payment tool didn’t load. Check your connection, then press Create invoice again. What you typed is
+                still here.
+              </Problem>
+            )}
+            <button
+              type="submit"
+              className="btn primary wide"
+              aria-disabled={busy !== null || undefined}
+              data-testid="create"
+            >
+              {busy === 'form' ? 'Creating…' : 'Create invoice'}
+            </button>
+          </form>
+        </section>
 
-      <SavedList onOpen={onCreated} />
-    </div>
+        <aside className="preview" aria-label="Preview">
+          <InvoicePaper
+            draft
+            stamp={draft.payMode === 'practice' ? 'Practice' : undefined}
+            contents={{
+              number: '',
+              dateLabel: 'Date',
+              date: isoDate(),
+              from: draft.from.trim(),
+              client: draft.client.trim(),
+              work: draft.work.trim(),
+              amount: parseAmount(draft.amount) ?? '',
+              currency: draft.currency,
+            }}
+          />
+        </aside>
+
+        <SavedList onOpen={onCreated} />
+      </div>
+    </>
   );
 }
 

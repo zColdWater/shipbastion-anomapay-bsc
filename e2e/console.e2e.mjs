@@ -6,7 +6,7 @@
  * SITE_DIR   folder with the built page (default ../docs)
  * SHOTS_DIR  save screenshots here (default: none)
  * FIXTURES   default ../test/fixtures/settlements.json
- * Needs Playwright. Uses only a local server. BNB Chain nodes are
+ * Needs Playwright and `npm run build`. Uses only a local server. BNB Chain nodes are
  * simulated, and a request to any other host fails the test.
  */
 import assert from 'node:assert/strict';
@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createPersonaIdentity, initAnomaArmNode, readRequestLink } from '../dist/node.js';
 
 const playwright = createRequire(import.meta.url)('playwright');
 const BROWSERS = (process.env.BROWSERS ?? 'chromium').split(',').map((b) => b.trim());
@@ -36,6 +37,10 @@ function serve() {
   });
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}/app/` })));
 }
+
+/** Throwaway AnomaPay accounts, made for this run. */
+await initAnomaArmNode();
+const [PAYEE, SOMEONE] = ['payee', 'someone'].map((id) => createPersonaIdentity({ id, label: id, role: 'owner', randomize: true }).payAddress);
 
 const PHONE = { width: 390, height: 844 };
 /** Firefox has no phone mode in Playwright, and only Chromium lets a test read the clipboard. */
@@ -93,7 +98,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       };
       const small = async (where) => {
         if (name !== 'mobile') return;
-        const bad = await page.$$eval('.btn, .field input, .field select, .viewer', (els) =>
+        const bad = await page.$$eval('.btn, .field input, .field select, .viewer, .switch label', (els) =>
           els.filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 90)));
         assert.deepEqual(bad, [], `${where}: touch targets under 44px`);
       };
@@ -101,16 +106,53 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       // Empty state
       await page.goto(base);
       await page.getByTestId('saved-empty').waitFor();
-      await calm('create'); await small('create');
-      await shot('1-create-empty', true);
+      await calm('create'); await small('create'); await readable('create');
+      await shot('1-create');
+
+      // The first screen: a finished example beside its public copy, and one switch between two ways to pay
+      const [mine, theirs] = [page.locator('.pair .paper').first(), page.getByTestId('public-copy')];
+      const inked = ['1,200', 'USDC', 'Sample Studio', 'Example Client', 'Landing page', 'INV-'];
+      for (const s of inked) assert.ok((await mine.innerText()).includes(s), `the example shows ${s}`);
+      for (const s of inked) assert.ok(!(await theirs.innerText()).includes(s), `the public copy shows ${s}`);
+      await page.getByRole('radio', { name: 'an ordinary transfer' }).check();
+      const bare = await theirs.innerText();
+      assert.ok(bare.includes('1,200.00') && bare.includes('Full wallet address') && !bare.includes('Landing page'));
+      await readable('create, ordinary transfer');
+      await page.getByRole('radio', { name: 'AnomaPay', exact: true }).check();
+      const top = async (id) => { const b = await page.getByTestId(id).boundingBox(); return b.y >= 0 && b.y + b.height <= viewport.height; };
+      assert.ok((await top('live-check')) && (await top('try-example')), 'both buttons are on the first screen');
+
+      // Its button runs the real check in place. Nothing was asked before the press.
+      assert.deepEqual(outside, [], 'requests to other hosts before the first check');
+      let down = true;
+      await context.route('https://bsc-dataseed*/**', (route) => {
+        if (down) return route.abort();
+        const { method, params } = route.request().postDataJSON();
+        if (method === 'eth_getTransactionReceipt') assert.equal(params[0], CHAIN.private.hash);
+        const result = method === 'eth_getBlockByNumber' ? { timestamp: '0x6a51b2c0' } : CHAIN.private.receipt;
+        return route.fulfill({ json: { jsonrpc: '2.0', id: 1, result }, headers: { 'access-control-allow-origin': '*' } });
+      });
+      await page.getByTestId('live-check').click();
+      await page.getByText('Couldn’t reach BNB Chain').waitFor();
+      down = false;
+      await page.getByTestId('live-check').click();
+      const found = page.getByTestId('chain-result');
+      await found.waitFor();
+      assert.deepEqual(await found.locator('strong').allInnerTexts(), ['This payment is private.', 'It isn’t ours.']);
+      assert.match(await found.innerText(), new RegExp(`block ${Number(CHAIN.private.receipt.blockNumber)}\\b.*read live in \\d+\\.\\d s`, 's'));
+      await calm('first check'); await readable('first check'); await shot('1-create-checked');
+      await context.unroute('https://bsc-dataseed*/**');
+      problems.length = outside.length = 0; // the simulated outage logs a network error
 
       // Missing fields, then amounts and dates that would be misread
+      await page.getByRole('button', { name: 'Clear and write your own' }).click();
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'from');
       await page.getByTestId('create').click();
       assert.equal(await page.locator('.field-error').count(), 4);
       assert.equal(await page.evaluate(() => document.activeElement.id), 'from');
       await readable('create with errors');
       await shot('1-create-errors', true);
-      await page.getByRole('button', { name: 'Fill in an example' }).click();
+      await page.getByRole('button', { name: 'Fill in the example' }).click();
       assert.equal(await page.locator('.field-error').count(), 0);
       await page.getByLabel('Amount', { exact: true }).fill('1,5');
       await page.getByLabel(/Due date/).fill('2020-01-01');
@@ -130,9 +172,10 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       // The payment tool fails to load: say so, keep what was typed, then recover
       await context.route('**/*.wasm', (r) => r.abort());
       await page.reload();
-      await page.getByRole('button', { name: 'Fill in an example' }).click();
+      await page.getByTestId('try-example').click();
+      await page.getByRole('alert').getByText('The payment tool didn’t load').waitFor();
       await page.getByTestId('create').click();
-      await page.getByRole('alert').waitFor();
+      await page.locator('.form').getByRole('alert').waitFor();
       assert.equal(await page.getByLabel('Client', { exact: true }).inputValue(), 'Example Client Ltd');
       await shot('1-create-offline', true);
       await context.unroute('**/*.wasm');
@@ -251,13 +294,36 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await other.close();
 
       // Real mode: the link goes to AnomaPay, and the page does not claim it was paid
-      await page.getByRole('button', { name: 'Fill in an example' }).click();
-      await page.getByRole('radio', { name: /My AnomaPay account/ }).check();
-      await page.getByLabel(/request link or address/).fill('https://anomapay.app/example-request');
+      const bill = async (target) => {
+        await page.getByRole('radio', { name: /My AnomaPay account/ }).check();
+        await page.getByLabel(/request link or address/).fill(target);
+        await page.getByTestId('create').click();
+      };
+      const go = page.getByRole('link', { name: 'Pay 1,200.00 USDC in AnomaPay' });
+
+      // With an address, the page writes AnomaPay's request link itself: one button, account and amount filled in
+      await bill(PAYEE);
+      await page.getByTestId('open-as-client').click();
+      const request = await go.getAttribute('href');
+      assert.deepEqual(readRequestLink(request), { payAddress: PAYEE, symbol: 'USDC', amount: '1200' });
+      assert.deepEqual(await page.locator('.account code').allInnerTexts(), [PAYEE.slice(0, 10), PAYEE.slice(-10)]);
+      assert.equal(await page.getByRole('button', { name: 'Copy account' }).isVisible(), false);
+      await calm('pay an address'); await small('pay an address'); await readable('pay an address'); await shot('9-address-pay');
+      await page.getByText('AnomaPay didn’t fill it in?').click();
+      await page.getByRole('button', { name: 'Copy account' }).click();
+      await page.getByRole('button', { name: 'Copied' }).waitFor();
+      if (kind === 'chromium') assert.equal(await page.evaluate(() => navigator.clipboard.readText()), PAYEE);
+      await small('pay an address, by hand'); await shot('9-address-pay-by-hand', true);
+
+      // A pasted request link must ask for what the invoice says
+      await page.getByRole('link', { name: 'New invoice' }).click();
+      await page.getByLabel('Amount', { exact: true }).fill('1,250');
+      await bill(request);
+      await page.locator('.field-error', { hasText: 'That link asks for 1200 USDC, and this invoice is for 1250 USDC.' }).waitFor();
+      await page.getByLabel('Amount', { exact: true }).fill('1,200.00');
       await page.getByTestId('create').click();
       await page.getByTestId('open-as-client').click();
-      const go = page.getByRole('link', { name: 'Pay 1,200.00 USDC in AnomaPay' });
-      assert.equal(await go.getAttribute('href'), 'https://anomapay.app/example-request');
+      assert.equal(await go.getAttribute('href'), request);
       await calm('pay for real'); await small('pay for real');
       await shot('9-real-pay');
       await page.getByTestId('mark-paid').click();
@@ -334,7 +400,6 @@ for (const kind of BROWSERS) {
           return route.fulfill({ json: { jsonrpc: '2.0', id: 1, result }, headers: { 'access-control-allow-origin': '*' } });
         });
         await page.goto(base);
-        await page.getByRole('button', { name: 'Fill in an example' }).click();
         await page.getByRole('radio', { name: /My AnomaPay account/ }).check();
         await page.getByLabel(/request link or address/).fill('https://anomapay.app/');
         await page.getByTestId('create').click();
@@ -416,11 +481,10 @@ for (const kind of BROWSERS) {
       const fresh = async () => { const p = await context.newPage(); await p.goto(base); await p.getByTestId('create').waitFor(); return p; };
       const done = (p) => p.getByRole('heading', { name: /who could see it/ }).waitFor();
 
-      // Four taps and no scrolling, from the empty page to the finished view
+      // Three taps and no scrolling, from the first screen to the finished view
       let page = await fresh();
       const inView = async (locator) => { const b = await locator.boundingBox(); assert.ok(b.y >= 0 && b.y + b.height <= PHONE.height, `${locator} is off the screen`); await locator.click(); };
-      await inView(page.getByRole('button', { name: 'Fill in an example' }));
-      await inView(page.getByTestId('create'));
+      await inView(page.getByTestId('try-example'));
       await page.getByTestId('open-as-client').waitFor();
       await inView(page.getByTestId('open-as-client'));
       await page.getByTestId('practice-total').waitFor();
@@ -441,7 +505,7 @@ for (const kind of BROWSERS) {
         for (let i = 0; i < 20; i++) { if (await locator.evaluate((e) => e === document.activeElement)) return; await press(kind === 'webkit' ? 'Alt+Tab' : 'Tab'); }
         assert.fail(`Tab never reached ${locator}`);
       };
-      for (const step of [page.getByRole('button', { name: 'Fill in an example' }), page.getByTestId('create'), page.getByTestId('open-as-client'), page.getByTestId('pay')]) {
+      for (const step of [page.getByTestId('try-example'), page.getByTestId('open-as-client'), page.getByTestId('pay')]) {
         await step.waitFor();
         await tabTo(step);
         await page.waitForFunction((e) => !e.hasAttribute('aria-disabled'), await step.elementHandle());
@@ -457,10 +521,10 @@ for (const kind of BROWSERS) {
       page = await fresh();
       await page.evaluate(translatePage);
       const amount = page.getByLabel('Amount', { exact: true });
+      await page.locator('.form .form-head button').click();
       await amount.pressSequentially('$1200.50', { delay: 20 });
-      await page.waitForFunction(() => /1,200\.50/.test(document.querySelector('[data-testid=paper-total]')?.textContent));
-      await page.locator('.form-head button').first().click();
-      await page.getByTestId('create').click();
+      await page.waitForFunction(() => /1,200\.50/.test(document.querySelector('.split [data-testid=paper-total]')?.textContent));
+      await page.getByTestId('try-example').click();
       await page.getByTestId('open-as-client').click();
       await page.getByTestId('practice-total').waitFor();
       await page.getByTestId('pay').click();
@@ -475,8 +539,7 @@ for (const kind of BROWSERS) {
       page = await context.newPage();
       await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
       await page.goto(base);
-      await page.getByRole('button', { name: 'Fill in an example' }).click();
-      await page.getByTestId('create').click();
+      await page.getByTestId('try-example').click();
       await page.getByRole('button', { name: 'Copy invoice link' }).click();
       await page.getByRole('button', { name: 'Copied' }).waitFor();
       await page.getByTestId('open-as-client').click();

@@ -27,7 +27,8 @@ import { formatUnits, parseUnits } from 'viem';
 import { ensureAnomaWasm } from '../../../src/anomaArm';
 import { BSC_ANOMA_ERC20_FORWARDER, BSC_TOKENS } from '../../../src/constants';
 import { preparePractice, submitPractice, type PracticeRun } from '../../../src/practice';
-import { isoDate, type Invoice } from './invoice';
+import { buildRequestLink, readRequestLink } from '../../../src/requestLink';
+import { isoDate, type Currency, type Invoice } from './invoice';
 import type { Receipt } from './receipt';
 
 export type PracticeKey = UserKeyringJson;
@@ -72,6 +73,25 @@ export async function isRealAddress(address: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** AnomaPay's own page with this invoice's account and amount filled in, or null when no link can be made. */
+export function requestLinkFor(invoice: Invoice, address: string): string | null {
+  try {
+    return buildRequestLink({ payAddress: address, symbol: invoice.currency, amount: invoice.amount });
+  } catch {
+    return null;
+  }
+}
+
+/** Says so when a pasted request link asks for something else than the invoice does. */
+export function linkMismatch(link: string, amount: string, currency: Currency): string | null {
+  const asked = readRequestLink(link);
+  if (!asked) return null; // Another kind of AnomaPay link: the page can't read it, and says to check.
+  if (asked.symbol === null) return 'That link asks for another token or network. Make one for USDC or USDT on BNB Chain.';
+  const { decimals } = BSC_TOKENS[currency];
+  const same = asked.symbol === currency && parseUnits(asked.amount, decimals) === parseUnits(amount, decimals);
+  return same ? null : `That link asks for ${asked.amount} ${asked.symbol}, and this invoice is for ${amount} ${currency}.`;
 }
 
 function canOpen(sealed: Uint8Array, privateKey: Uint8Array): boolean {

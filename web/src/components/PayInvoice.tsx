@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ANOMAPAY_APP_URL } from '../../../src/constants';
-import { isRealAddress, payPractice, quotePractice, type PracticeQuote } from '../lib/anomapay';
+import { isRealAddress, payPractice, quotePractice, requestLinkFor, type PracticeQuote } from '../lib/anomapay';
 import { displayAmount, displayDate, isoDate, type Invoice } from '../lib/invoice';
 import { find, save, type Payment } from '../lib/store';
 import { invoiceContents } from './contents';
-import { InvoicePaper, shortAccount } from './InvoicePaper';
+import { InvoicePaper } from './InvoicePaper';
 import { CopyButton, Problem } from './ui';
 
 export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (payment: Payment) => void }) {
@@ -108,28 +108,7 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
           </>
         )}
 
-        {payTo.kind === 'address' && (
-          <ol className="steps-list">
-            <li>
-              <span>
-                Copy the account to pay: <code>{shortAccount(payTo.address)}</code>
-              </span>
-              <CopyButton text={payTo.address} label="Copy account" what="Account to pay" />
-            </li>
-            <li>
-              <span>
-                Copy the amount: <code>{total}</code>
-              </span>
-              <CopyButton text={invoice.amount} label="Copy amount" what="Amount" />
-            </li>
-            <li>
-              <span>Send it from your AnomaPay account on BNB Chain. The fee is shown before you confirm.</span>
-              <a className="btn primary" href={ANOMAPAY_APP_URL} target="_blank" rel="noopener noreferrer">
-                Open AnomaPay
-              </a>
-            </li>
-          </ol>
-        )}
+        {payTo.kind === 'address' && <PayAddress invoice={invoice} address={payTo.address} total={total} />}
 
         {payTo.kind !== 'practice' && (
           <>
@@ -172,5 +151,56 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
         />
       </aside>
     </div>
+  );
+}
+
+/** One button when AnomaPay can fill everything in, and the same details to copy when it can't. */
+function PayAddress({ invoice, address, total }: { invoice: Invoice; address: string; total: string }) {
+  const link = requestLinkFor(invoice, address);
+  const copy = (
+    <ol className="steps-list">
+      <li>
+        <span>Copy the account to pay.</span>
+        <CopyButton text={address} label="Copy account" what="Account to pay" />
+      </li>
+      <li>
+        <span>
+          Copy the amount: <code>{total}</code>
+        </span>
+        <CopyButton text={invoice.amount} label="Copy amount" what="Amount" />
+      </li>
+      <li>
+        <span>Send it from your AnomaPay account on BNB Chain. The fee is shown before you confirm.</span>
+        <a className={link ? 'btn' : 'btn primary'} href={ANOMAPAY_APP_URL} target="_blank" rel="noopener noreferrer">
+          Open AnomaPay
+        </a>
+      </li>
+    </ol>
+  );
+  return (
+    <>
+      {link && (
+        <>
+          <a className="btn primary wide" href={link} target="_blank" rel="noopener noreferrer" data-testid="pay-in-app">
+            Pay {total} in AnomaPay
+          </a>
+          <p className="hint">
+            AnomaPay opens in a new tab with the account and the amount filled in. It shows the fee before you confirm.
+          </p>
+        </>
+      )}
+      <p className="account">
+        The account to pay starts with <code>{address.slice(0, 10)}</code> and ends with{' '}
+        <code>{address.slice(-10)}</code>. Compare both wherever AnomaPay shows an account.
+      </p>
+      {link ? (
+        <details className="fallback">
+          <summary>AnomaPay didn’t fill it in?</summary>
+          {copy}
+        </details>
+      ) : (
+        copy
+      )}
+    </>
   );
 }

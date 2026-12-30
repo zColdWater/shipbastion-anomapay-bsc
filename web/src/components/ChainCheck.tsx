@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { checkSettlement, type Settlement } from '../../../src/settlement';
 import { paidBeforeInvoice, type Invoice } from '../lib/invoice';
 import { Problem } from './ui';
@@ -6,8 +6,9 @@ import { Problem } from './ui';
 /**
  * Optional check of a real payment against BNB Chain. Runs only when asked,
  * because the question itself goes to a public BNB Chain node.
+ * Without an invoice it only says what kind of payment it was.
  */
-export function ChainCheck({ invoice }: { invoice: Invoice }) {
+export function ChainCheck({ invoice }: { invoice?: Invoice }) {
   const id = useId();
   const [text, setText] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'incomplete' | 'offline' | Settlement>('idle');
@@ -29,7 +30,7 @@ export function ChainCheck({ invoice }: { invoice: Invoice }) {
   return (
     <form className="chain-check" onSubmit={(e) => void submit(e)} noValidate>
       <div className="field">
-        <label htmlFor={id}>Check a payment on BNB Chain (optional)</label>
+        <label htmlFor={id}>{invoice ? 'Check a payment on BNB Chain (optional)' : 'Check any payment on BNB Chain'}</label>
         <div className="amount wide-button">
           <input
             id={id}
@@ -51,7 +52,7 @@ export function ChainCheck({ invoice }: { invoice: Invoice }) {
         <p className={state === 'incomplete' ? 'field-error' : 'hint'} id={`${id}-note`}>
           {state === 'incomplete'
             ? 'Paste the whole code. It starts with 0x and has 64 letters and numbers after that.'
-            : 'This asks a public BNB Chain node about the code. Your invoice isn’t sent.'}
+            : `This asks a public BNB Chain node about the code.${invoice ? ' Your invoice isn’t sent.' : ''}`}
         </p>
       </div>
       <div aria-live="polite">
@@ -64,7 +65,7 @@ export function ChainCheck({ invoice }: { invoice: Invoice }) {
   );
 }
 
-const moment = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+export const moment = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** What the record on BNB Chain says about privacy: the answer, what it means, and what was seen there. */
 const PRIVACY = {
@@ -91,7 +92,7 @@ const PRIVACY = {
   },
 };
 
-function Result({ settlement: s, invoice }: { settlement: Settlement; invoice: Invoice }) {
+function Result({ settlement: s, invoice }: { settlement: Settlement; invoice?: Invoice }) {
   switch (s.kind) {
     case 'failed':
       return <Problem title="This transaction failed">It didn’t pay anyone. Check AnomaPay before trying again.</Problem>;
@@ -104,8 +105,44 @@ function Result({ settlement: s, invoice }: { settlement: Settlement; invoice: I
     case 'not-anomapay':
       return <Problem title="This isn’t an AnomaPay payment">It was made some other way and may be public.</Problem>;
     default:
-      return <Answer settlement={s} kind={s.kind} invoice={invoice} />;
+      return invoice ? <Answer settlement={s} kind={s.kind} invoice={invoice} /> : <AnswerBox settlement={s} />;
   }
+}
+
+/** What the record says about privacy, with room for a second answer underneath. */
+export function AnswerBox({
+  settlement: s,
+  read,
+  warn = false,
+  children,
+}: {
+  settlement: Settlement;
+  /** Said after the block and the date, for example how long the lookup took. */
+  read?: string;
+  /** Colours the second answer as a warning. */
+  warn?: boolean;
+  children?: ReactNode;
+}) {
+  if (!(s.kind in PRIVACY)) return null;
+  const { title, meaning, seen } = PRIVACY[s.kind as keyof typeof PRIVACY];
+  const exposed = s.kind !== 'private';
+  return (
+    <div className={`answer${exposed || warn ? ' warn' : ''}`} data-testid="chain-result">
+      <div className={exposed ? 'bad' : undefined}>
+        <strong>{title}</strong>
+        <p>{meaning}</p>
+        <p className="hint">
+          This page read its record on BNB Chain: block {s.blockNumber}
+          {s.timeIso && `, ${moment(s.timeIso)}`}
+          {read && `, ${read}`}. {seen}{' '}
+          <a href={s.bscScanUrl} target="_blank" rel="noopener noreferrer">
+            See what the public sees
+          </a>
+        </p>
+      </div>
+      {children && <div className={warn ? 'bad' : undefined}>{children}</div>}
+    </div>
+  );
 }
 
 /**
@@ -121,27 +158,12 @@ function Answer({
   kind: keyof typeof PRIVACY;
   invoice: Invoice;
 }) {
-  const { title, meaning, seen } = PRIVACY[kind];
   const match = matchToInvoice(kind, paidBeforeInvoice(s.timeIso, invoice), invoice);
-  const exposed = kind !== 'private';
   return (
-    <div className={`answer${exposed || match.warn ? ' warn' : ''}`} data-testid="chain-result">
-      <div className={exposed ? 'bad' : undefined}>
-        <strong>{title}</strong>
-        <p>{meaning}</p>
-        <p className="hint">
-          This page read its record on BNB Chain: block {s.blockNumber}
-          {s.timeIso && `, ${moment(s.timeIso)}`}. {seen}{' '}
-          <a href={s.bscScanUrl} target="_blank" rel="noopener noreferrer">
-            See what the public sees
-          </a>
-        </p>
-      </div>
-      <div className={match.warn ? 'bad' : undefined}>
-        <strong>{match.title}</strong>
-        <p>{match.text}</p>
-      </div>
-    </div>
+    <AnswerBox settlement={s} warn={match.warn}>
+      <strong>{match.title}</strong>
+      <p>{match.text}</p>
+    </AnswerBox>
   );
 }
 

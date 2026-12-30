@@ -248,6 +248,103 @@ select {
   margin-top: 24px;
 }
 
+/* ---------- the first screen ---------- */
+
+.opening {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 32px var(--gap);
+  align-items: start;
+  margin-bottom: 40px;
+  padding-bottom: 40px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+  margin-top: 16px;
+}
+
+.pair > div > h2 {
+  margin-bottom: 8px;
+  font-size: 1rem;
+}
+
+.pair .paper {
+  padding: 16px 18px;
+}
+
+.pair .paper-head {
+  min-height: 52px;
+}
+
+.pair .paper dd {
+  font-size: 0.875rem;
+}
+
+.pair .paper-total dd {
+  font-size: 1.25rem;
+}
+
+/* Both copies keep the same height, so the switch only changes what is inked over. */
+.pair dl > .paper-field:nth-last-child(2) dd {
+  min-height: 3em;
+}
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border: 0;
+}
+
+.switch legend {
+  float: left;
+  padding: 0;
+  font-weight: 700;
+}
+
+.switch label {
+  position: relative;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch span {
+  display: block;
+  padding: 7px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  font-weight: 600;
+}
+
+.switch :checked + span {
+  background: var(--ink);
+  color: #fff;
+}
+
+.switch :focus-visible + span {
+  outline: 3px solid var(--carbon);
+  outline-offset: 2px;
+}
+
+.another {
+  margin-top: 14px;
+}
+
 /* ---------- buttons and forms ---------- */
 
 .btn {
@@ -310,7 +407,6 @@ select {
 .form {
   display: grid;
   gap: 18px;
-  margin-top: 28px;
 }
 
 .form-head {
@@ -583,6 +679,20 @@ input[type='checkbox'] {
 
 .ask p {
   flex: 1 1 100%;
+}
+
+.account,
+.fallback {
+  margin-top: 16px;
+  font-size: 0.9375rem;
+}
+
+.fallback summary {
+  width: fit-content;
+  color: var(--carbon);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
 }
 
 .steps-list {
@@ -1002,6 +1112,7 @@ code {
   .link-button,
   .check,
   .tech summary,
+  .fallback summary,
   .bottom a {
     position: relative;
   }
@@ -1010,6 +1121,7 @@ code {
   .link-button::after,
   .check::after,
   .tech summary::after,
+  .fallback summary::after,
   .bottom a::after {
     content: '';
     position: absolute;
@@ -1036,9 +1148,18 @@ code {
     gap: 14px;
     justify-content: space-between;
   }
-  .split {
+  .split,
+  .opening {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
+  }
+  .opening {
+    gap: 26px;
+    margin-bottom: 28px;
+    padding-bottom: 32px;
+  }
+  .switch span {
+    padding: 11px 14px;
   }
   .preview,
   .saved {
@@ -1113,8 +1234,23 @@ code {
 }
 
 @media (max-width: 480px) {
-  .two {
+  .two,
+  .pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* The blacked-out copy is the point of the page, so on a phone it comes first. */
+  .pair .copy {
+    order: -1;
+  }
+  .switch legend {
+    float: none;
+    margin-bottom: 8px;
+  }
+  .switch label {
+    flex: 1 1 auto;
+  }
+  .switch span {
+    text-align: center;
   }
   .stepper {
     font-size: 0.8125rem;
