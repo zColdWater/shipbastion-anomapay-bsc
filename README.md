@@ -1,6 +1,8 @@
 # Private Invoice
 
-**Get paid into your own AnomaPay account, then check on BNB Chain that the payment really was private.** You send an invoice link. Your client pays USDC or USDT to that account in [AnomaPay](https://anomapay.app/)'s own app, with the account and the amount already filled in. This site never holds the money.
+**Get paid into your own AnomaPay account, then check on BNB Chain whether the public can see a payment.** You send an invoice link. Your client pays USDC or USDT to that account in [AnomaPay](https://anomapay.app/)'s own app, with the account and the amount already filled in. This site never holds the money.
+
+**Your client needs an AnomaPay account with money in it.** Without one, AnomaPay asks them to sign up first, and adding the money is public. You need an AnomaPay account too.
 
 It doesn't stop at the payment link: paste the payment's code and it says whether the public can see that payment, and whether it is older than your invoice.
 
@@ -26,7 +28,7 @@ AnomaPay hides this for as long as the money stays inside it. If your client sen
 2. Beside it, switch the same invoice between **AnomaPay** and **an ordinary transfer**.
 3. Press **Pay this example in practice**, **Open it as the client**, then **Pay 1,200.00 USDC privately**.
 4. Pick a person to see their copy: the freelancer, the client, anyone online, AnomaPay or the accountant.
-5. Under **Accountant**, open the receipt. If someone changes the amount in it, the page says so.
+5. Under **Accountant**, open the receipt. The page works its payment code out again from the amount, the currency and the account. It also says what it can't check.
 
 The same check runs from the command line, in a copy of the code:
 
@@ -39,31 +41,33 @@ It should say `Private payment confirmed in block 142012152`.
 
 ## Two weak points
 
-1. **We have made no AnomaPay payment of our own yet.** The payment in the demo is practice, and the private payment that the page looks up was made by a stranger.
+1. **We have made no AnomaPay payment of our own yet.** The payment in the demo is practice, and the private payment that the page looks up was made by a stranger. We have followed the payment link as far as AnomaPay's log-in, not beyond it.
 2. **A payment made inside AnomaPay's app can't be matched to an invoice.** Because it is private, BNB Chain doesn't show who paid, who was paid or how much. The page can say that it was private and whether it is older than the invoice. To see that your money arrived, look in AnomaPay.
 
 ## Why use this
 
-- **It bills to your own AnomaPay account.** Paste your AnomaPay address into the invoice. There is no new wallet or key to look after. Check [which AnomaPay account you need](#what-is-not-private) before you bill real clients.
-- **Your client presses one button.** AnomaPay opens with the account, the currency and the amount filled in.
-- **It refuses a bad invoice link.** If the account in a link isn't a valid AnomaPay account, or the AnomaPay link in it asks for another amount, the page shows nothing to pay.
+- **It bills to your own AnomaPay account.** Paste your AnomaPay address into the invoice. This page gives you no new wallet or key to look after. Check [which AnomaPay account you need](#what-is-not-private) before you bill real clients.
+- **Your client doesn't type the details.** One button opens AnomaPay with the account, the currency and the amount filled in. They log in and confirm there. Without an AnomaPay account that has money in it, they sign up and add the money first. The invoice says so above the button.
+- **It refuses an invoice link that can't work.** If the account in a link isn't a complete AnomaPay address, or the AnomaPay link in it asks for another amount, the page shows nothing to pay. It can't tell whose account it is, so clients should only pay an invoice they expected.
 - **It checks the payment afterwards.** The page reads BNB Chain and says whether a payment was private, moved money in or out of AnomaPay in public, or had nothing to do with AnomaPay.
 
 ## Paying an invoice
 
 | | What the client does | What the public sees | Can this page show that the invoice was paid? |
 |---|---|---|---|
-| In AnomaPay | Presses one button, then confirms in AnomaPay's app | From an AnomaPay balance: that some private payment happened | No. Look in AnomaPay |
-| Practice | Presses one button | Nothing: no money moves | No. It shows that the receipt was not edited |
+| In AnomaPay | Presses one button, then logs in and confirms in AnomaPay's app. Needs an account there with money in it | From an AnomaPay balance: that some private payment happened | No. Look in AnomaPay |
+| Practice | Presses one button | Nothing: no money moves | No |
+
+**What the receipt can show.** After a practice payment you can open a receipt link. The page works the payment code out again from the amount, the currency and the account in that link, and says whether it gets the same code. That catches a receipt where one of the three was edited and the code was left as it was. It doesn't make the receipt an original: the invoice number, the date, the names and the work are not part of the code, and anyone can make a new code for another amount. A practice receipt has nothing on BNB Chain to compare it with. Next to the result, the page says what it can't check.
 
 **Paying straight from an ordinary wallet is switched off.** We built it and tested it on a local copy of BNB Chain, and its code and tests are in this repository ([`src/walletPayment.ts`](src/walletPayment.ts), [`test/wallet-payment.test.ts`](test/wallet-payment.test.ts)). It is off, and its code is not in the published page, because it would take real money, has never carried a real payment, and we have not asked AnomaPay's makers for permission.
 
 ## How it uses AnomaPay
 
-- **Practice payment.** AnomaPay's own SDK runs in your browser. It creates the accounts, builds the payment and the change, and signs them, and the finished payment is checked again from its raw form. The Pay button runs the same code a real payment would (`src/payment.ts`), connected to a demo service (`src/backend.ts`) that sends nothing.
-- **Payment in AnomaPay's app.** From your address the page writes AnomaPay's own request link ([`src/requestLink.ts`](src/requestLink.ts)). The format is not documented: we read it from AnomaPay's public web app and tried it there on 30 December 2026 with a made-up account. The copy steps are still there in case it changes.
+- **Practice payment.** AnomaPay's own SDK runs in your browser. It creates the accounts, builds the payment and the change, and signs them, and the finished payment is checked again from its raw form. The Pay button runs the code we wrote for real payments (`src/payment.ts`), connected to a demo service (`src/backend.ts`) that sends nothing.
+- **Payment in AnomaPay's app.** From your address the page writes AnomaPay's own request link ([`src/requestLink.ts`](src/requestLink.ts)). The format is not documented: we read it from AnomaPay's public web app and tried it there on 30 December 2026 with a made-up account, up to the log-in. The copy steps are still there in case it changes.
 - **Check on BNB Chain.** The page reads AnomaPay's contract events in a transaction. It tells a private payment from a deposit or withdrawal, which are public.
-- **Receipt.** The page recomputes the payment code from the amount, the currency and the account ([`src/paymentReceipt.ts`](src/paymentReceipt.ts)).
+- **Receipt.** The page recomputes the payment code from the amount, the currency and the account ([`src/paymentReceipt.ts`](src/paymentReceipt.ts)). [What that can and can't show](#paying-an-invoice).
 
 ## What is real and what is not
 
@@ -81,9 +85,9 @@ It should say `Private payment confirmed in block 142012152`.
 
 ## What is not private
 
-- **Moving money in or out of AnomaPay.** Anyone can see that wallet and that amount.
+- **Moving money in or out of AnomaPay.** Anyone can see that wallet and that amount. A client who is new to AnomaPay has to do this before paying you.
 - **Large amounts.** On 29 December 2026 the private pool on BNB Chain held about 1,450 USDC and 1,840 USDT, so a big deposit or withdrawal stands out.
-- **AnomaPay's service.** It sees the accounts and the amount while it makes the proof. It cannot take the money. See [AnomaPay's trust model](https://docs.anoma.net/anoma-pay-trust-model).
+- **AnomaPay's service.** It sees the accounts and the amount while it makes the proof, and so does the data centre it runs in. AnomaPay says that its service can't spend the money. See [AnomaPay's trust model](https://docs.anoma.net/anoma-pay-trust-model).
 - **The invoice link.** Anyone who has it can read the invoice.
 
 **Before you bill real clients:** the terms of AnomaPay's app, as we read them in December 2026, allow personal use only, and that covers its service too. AnomaPay also offers a separate [business account](https://anomapay.app/business). Check which one applies to you.
