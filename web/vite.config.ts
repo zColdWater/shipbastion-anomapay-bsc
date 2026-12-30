@@ -13,6 +13,8 @@ function githubPagesNoJekyll(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), githubPagesNoJekyll()],
+  // See web/src/lib/switches.ts. Off unless a build asks for it by name.
+  define: { __PAY_FROM_WALLET__: JSON.stringify(process.env.PAY_FROM_WALLET === 'on') },
   build: {
     outDir: '../docs',
     emptyOutDir: true,

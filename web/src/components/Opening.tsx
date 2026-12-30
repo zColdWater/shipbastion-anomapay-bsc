@@ -22,7 +22,11 @@ export function Opening({ onTry, trying, failed }: { onTry: () => void; trying: 
         <h1>Get paid without publishing your income</h1>
         <p className="lede">
           Pay a freelancer on BNB Chain and anyone can read the amount and both wallets. With this invoice your client
-          pays into your AnomaPay account instead, and the page checks on BNB Chain that the payment really was private.
+          pays into your AnomaPay account instead.
+        </p>
+        <p className="lede point">
+          It doesn’t stop at the payment link: paste the payment’s code and it says whether the public can see that
+          payment, and whether it is older than your invoice.
         </p>
         <LiveCheck onTry={onTry} trying={trying} />
         {failed && (

@@ -5,6 +5,7 @@ import { checkReceipt, matchReceipt } from '../lib/anomapay';
 import { displayAmount } from '../lib/invoice';
 import type { Receipt } from '../lib/receipt';
 import { loadAll } from '../lib/store';
+import { PAY_FROM_WALLET } from '../lib/switches';
 import { sealOf } from '../lib/wallet';
 import { moment } from './ChainCheck';
 import { InvoicePaper, shortAccount } from './InvoicePaper';
@@ -57,23 +58,24 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
         )}
         {done && !good && (
           <Problem title="Don’t rely on it">
+            What doesn’t match the payment:{' '}
             {[
-              !done.codeMatches && 'The amount or payment code',
-              !done.accountMatches && 'The account that was paid',
-              !done.currencyMatches && 'The currency',
+              !done.codeMatches && 'the amount or the payment code',
+              !done.accountMatches && 'the account',
+              !done.currencyMatches && 'the currency',
             ]
               .filter(Boolean)
-              .join('. ')}{' '}
-            doesn’t match the payment. Ask for the original link.
+              .join(', ')}
+            . Ask for the original link.
           </Problem>
         )}
         {good && !found && (
           <p className="lede">
-            The amount, the currency and the account that was paid all match the payment code.
+            The amount, the currency and the account all match the payment code.
             {r.details ? ' The names, the work and the date were typed in by the sender and can’t be checked.' : ' The date can’t be checked.'}
           </p>
         )}
-        {good && r.chain && <OnChain receipt={r} found={found} onFound={setFound} />}
+        {PAY_FROM_WALLET && good && r.chain && <OnChain receipt={r} found={found} onFound={setFound} />}
         {!r.chain && (
           <p className="notice">
             <strong>Practice receipt.</strong> No money moved, so this doesn’t show that anyone was paid.

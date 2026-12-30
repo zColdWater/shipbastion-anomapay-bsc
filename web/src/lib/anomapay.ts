@@ -25,7 +25,7 @@ import { ensureAnomaWasm } from '../../../src/anomaArm';
 import { BSC_TOKENS } from '../../../src/constants';
 import { accountSeal, checkPaymentCode, matchToChain, type ChainMatch, type CodeCheck, type PaymentClaim } from '../../../src/paymentReceipt';
 import { preparePractice, submitPractice, type PracticeRun } from '../../../src/practice';
-import { buildRequestLink, readRequestLink } from '../../../src/requestLink';
+import { buildRequestLink, hasNoAccount, readRequestLink } from '../../../src/requestLink';
 import { isoDate, type Currency, type Invoice } from './invoice';
 import type { Settlement } from '../../../src/settlement';
 import type { Receipt } from './receipt';
@@ -55,9 +55,10 @@ export interface PracticePayment {
   steps: string[];
 }
 
-const load = ensureAnomaWasm;
+/** Loads the SDK's binary. Fails when the browser is offline and has not loaded it before. */
+export const load = ensureAnomaWasm;
 
-/** Fetches the SDK's binary early so the first button press doesn't wait for it. */
+/** Fetches it early so the first button press doesn't wait for it. */
 export const warmUp = (): void => void load().catch(() => undefined);
 
 export async function createPracticeAccount(): Promise<{ address: string; key: PracticeKey }> {
@@ -66,13 +67,16 @@ export async function createPracticeAccount(): Promise<{ address: string; key: P
   return { address: getPayAddressFromKeyring(keyring), key: toUserKeyringJson(keyring) };
 }
 
-export async function isRealAddress(address: string): Promise<boolean> {
-  await load();
-  try {
-    return isValidPayAddress(address.trim());
-  } catch {
-    return false;
-  }
+export const isRealAddress = (address: string): boolean => isValidPayAddress(address);
+
+/**
+ * Anyone can write an invoice link, so the account on it is checked before it is shown to a client.
+ * Returns what is wrong with it, or null. Needs no connection.
+ */
+export function accountProblem({ payTo, amount, currency }: Invoice): string | null {
+  if (payTo.kind !== 'link') return isRealAddress(payTo.address) ? null : 'The account on it isn’t a valid AnomaPay account';
+  const wrong = linkMismatch(payTo.url, amount, currency);
+  return wrong && `The AnomaPay link on it ${wrong}`;
 }
 
 /** AnomaPay's own page with this invoice's account and amount filled in, or null when no link can be made. */
@@ -84,14 +88,15 @@ export function requestLinkFor(invoice: Invoice, address: string): string | null
   }
 }
 
-/** Says so when a pasted request link asks for something else than the invoice does. */
+/** Says so when a request link is damaged or asks for something else than the invoice does. */
 export function linkMismatch(link: string, amount: string, currency: Currency): string | null {
   const asked = readRequestLink(link);
-  if (!asked) return null; // Another kind of AnomaPay link: the page can't read it, and says to check.
-  if (asked.symbol === null) return 'That link asks for another token or network. Make one for USDC or USDT on BNB Chain.';
+  // Another kind of AnomaPay link: the page can't read it, and says to check.
+  if (!asked) return hasNoAccount(link) ? 'is incomplete or damaged' : null;
+  if (asked.symbol === null) return 'doesn’t ask for USDC or USDT on BNB Chain';
   const { decimals } = BSC_TOKENS[currency];
   const same = asked.symbol === currency && parseUnits(asked.amount, decimals) === parseUnits(amount, decimals);
-  return same ? null : `That link asks for ${asked.amount} ${asked.symbol}, and this invoice is for ${amount} ${currency}.`;
+  return same ? null : `asks for ${asked.amount} ${asked.symbol}, and this invoice is for ${amount} ${currency}`;
 }
 
 function canOpen(sealed: Uint8Array, privateKey: Uint8Array): boolean {

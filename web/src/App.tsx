@@ -7,15 +7,18 @@ import { PayInvoice } from './components/PayInvoice';
 import { ReceiptPage } from './components/ReceiptPage';
 import { SendInvoice } from './components/SendInvoice';
 import { WhoCanSee } from './components/WhoCanSee';
+import { accountProblem } from './lib/anomapay';
 import type { Receipt } from './lib/receipt';
 import { linkTo, readInvoice, unpack, type Invoice } from './lib/invoice';
 import { readReceipt } from './lib/receipt';
 import { find, save, type Payment } from './lib/store';
+import { PAY_FROM_WALLET } from './lib/switches';
 
 type Route =
   | { page: 'create' }
   | { page: 'send' | 'pay'; invoice: Invoice }
   | { page: 'receipt'; receipt: Receipt }
+  | { page: 'refused'; title: string; why: string }
   | { page: 'broken'; what: 'invoice' | 'receipt' };
 
 function readRoute(hash: string): Route {
@@ -26,9 +29,14 @@ function readRoute(hash: string): Route {
     const raw = unpack(decodeURIComponent(data));
     if (page === 'receipt') {
       const receipt = readReceipt(raw);
+      if (receipt?.chain && !PAY_FROM_WALLET) {
+        return { page: 'refused', title: 'This receipt can’t be checked here', why: 'It says it is for a payment from a wallet, and this page doesn’t take those.' };
+      }
       if (receipt) return { page, receipt };
     } else {
       const invoice = readInvoice(raw);
+      const problem = invoice && accountProblem(invoice);
+      if (problem) return { page: 'refused', title: 'This invoice can’t be paid', why: `${problem}. Don’t send any money. Ask ${invoice.from} for a new invoice.` };
       if (invoice) return { page: page as 'send' | 'pay', invoice };
     }
   } catch {
@@ -66,14 +74,14 @@ export function App() {
   const paid = payment ?? (invoice ? find(invoice)?.payment : undefined);
   useEffect(() => setPayment(undefined), [hash]);
 
-  const waiting = route.page === 'pay' && paid?.kind === 'wallet' && !paid.hash ? paid : null;
+  const waiting = PAY_FROM_WALLET && route.page === 'pay' && paid?.kind === 'wallet' && !paid.hash ? paid : null;
   const showsResult = route.page === 'pay' && Boolean(paid) && !waiting;
   const step = route.page === 'create' || route.page === 'send' ? 0 : route.page === 'pay' ? (showsResult ? 2 : 1) : -1;
 
   // Move to the top and to the new heading whenever the screen changes.
   useEffect(() => {
     document.title = `${
-      { create: 'New invoice', send: 'Invoice ready', pay: showsResult ? 'Who can see it' : 'Pay invoice', receipt: 'Receipt', broken: 'Link problem' }[route.page]
+      { create: 'New invoice', send: 'Invoice ready', pay: showsResult ? 'Who can see it' : 'Pay invoice', receipt: 'Receipt', refused: 'Link problem', broken: 'Link problem' }[route.page]
     } – Private Invoice`;
     if (first.current) {
       first.current = false;
@@ -158,6 +166,15 @@ export function App() {
               <PayInvoice invoice={route.invoice} onPaid={setPayment} />
             ))}
           {route.page === 'receipt' && <ReceiptPage receipt={route.receipt} />}
+          {route.page === 'refused' && (
+            <div className="message">
+              <h1 tabIndex={-1}>{route.title}</h1>
+              <p className="lede">{route.why}</p>
+              <a className="btn" href="#">
+                Make an invoice instead
+              </a>
+            </div>
+          )}
           {route.page === 'broken' && (
             <div className="message">
               <h1 tabIndex={-1}>This {route.what} link is incomplete</h1>

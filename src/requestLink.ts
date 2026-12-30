@@ -77,3 +77,15 @@ export function readRequestLink(link: string): (Omit<PaymentRequest, 'symbol'> &
     return null;
   }
 }
+
+/** True for a link to AnomaPay's payment page that carries no valid account, so nobody could be paid with it. */
+export function hasNoAccount(link: string): boolean {
+  const { origin, pathname } = new URL(link);
+  const data = origin === ORIGIN ? /^\/(?:personal|business)\/pay\/([^/]*)\/?$/.exec(pathname)?.[1] : undefined;
+  if (data === undefined) return false;
+  try {
+    return !isValidPayAddress(toBase58(fromBase58(data).slice(0, PAY_ADDRESS_BYTE_LENGTH)));
+  } catch {
+    return true;
+  }
+}

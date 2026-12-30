@@ -1,4 +1,5 @@
 import { linkTo, type Invoice } from '../lib/invoice';
+import { ChainCheck } from './ChainCheck';
 import { invoiceContents } from './contents';
 import { InvoicePaper } from './InvoicePaper';
 import { CopyButton } from './ui';
@@ -26,6 +27,12 @@ export function SendInvoice({ invoice }: { invoice: Invoice }) {
         </div>
         {practice && (
           <p className="hint">This is a practice invoice, so you can play the client yourself and pay it now.</p>
+        )}
+        {!practice && (
+          <section className="afterwards" aria-labelledby="afterwards">
+            <h2 id="afterwards">Once {invoice.client} has paid</h2>
+            <ChainCheck invoice={invoice} />
+          </section>
         )}
       </section>
       <aside className="preview always">

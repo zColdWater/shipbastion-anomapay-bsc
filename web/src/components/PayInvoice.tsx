@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ANOMAPAY_APP_URL } from '../../../src/constants';
-import { isRealAddress, payPractice, quotePractice, requestLinkFor, type PracticeQuote } from '../lib/anomapay';
+import { load, payPractice, quotePractice, requestLinkFor, type PracticeQuote } from '../lib/anomapay';
 import { displayAmount, displayDate, isoDate, type Invoice } from '../lib/invoice';
 import { find, save, type Payment } from '../lib/store';
+import { PAY_FROM_WALLET } from '../lib/switches';
 import { invoiceContents } from './contents';
 import { InvoicePaper } from './InvoicePaper';
 import { PayFromWallet } from './PayFromWallet';
@@ -10,7 +11,7 @@ import { CopyButton, Problem } from './ui';
 
 export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (payment: Payment) => void }) {
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<'load' | 'address' | 'other' | null>(null);
+  const [problem, setProblem] = useState<'load' | 'other' | null>(null);
   const [quote, setQuote] = useState<PracticeQuote | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { payTo } = invoice;
@@ -20,11 +21,10 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
     if (payTo.kind !== 'practice') return;
     let current = true;
     void (async () => {
-      let failure: 'load' | 'address' | 'other' = 'load';
+      let failure: 'load' | 'other' = 'load';
       try {
-        const good = await isRealAddress(payTo.address);
-        failure = good ? 'other' : 'address';
-        if (!good) throw new Error('bad address');
+        await load();
+        failure = 'other';
         const next = await quotePractice(invoice);
         if (current) setQuote(next);
       } catch {
@@ -67,7 +67,8 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
         <h1 tabIndex={-1}>{invoice.from} sent you an invoice</h1>
         <p className="lede">
           {late ? `This was due on ${displayDate(invoice.due!)}. ` : ''}
-          Pay through AnomaPay and the public won’t see who you paid, how much, or what for.
+          Pay from your AnomaPay balance and the public won’t see who paid, who was paid, how much or what for. Adding
+          money to that balance does show your wallet and the amount you add.
         </p>
 
         {payTo.kind === 'practice' && (
@@ -104,7 +105,7 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
               Pay {total} in AnomaPay
             </a>
             <p className="hint">
-              AnomaPay opens in a new tab. Check that it asks for {total}. It shows the fee before you confirm.
+              AnomaPay opens in a new tab. Check that it asks for {total} before you confirm.
             </p>
           </>
         )}
@@ -125,9 +126,9 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
           </>
         )}
 
-        <PayFromWallet invoice={invoice} onPaid={onPaid} />
+        {PAY_FROM_WALLET && <PayFromWallet invoice={invoice} onPaid={onPaid} />}
 
-        {(problem === 'load' || problem === 'other') && (
+        {problem && (
           <Problem
             title="Nothing was paid"
             action={
@@ -139,11 +140,6 @@ export function PayInvoice({ invoice, onPaid }: { invoice: Invoice; onPaid: (pay
             {problem === 'load'
               ? 'The payment tool didn’t load. Check your connection and try again.'
               : 'The practice payment didn’t pass its own checks. Try again, or make a new invoice.'}
-          </Problem>
-        )}
-        {problem === 'address' && (
-          <Problem title="Nothing was paid">
-            The account on this invoice isn’t valid. Ask {invoice.from} to make a new invoice.
           </Problem>
         )}
       </section>
@@ -173,7 +169,7 @@ function PayAddress({ invoice, address, total }: { invoice: Invoice; address: st
         <CopyButton text={invoice.amount} label="Copy amount" what="Amount" />
       </li>
       <li>
-        <span>Send it from your AnomaPay account on BNB Chain. The fee is shown before you confirm.</span>
+        <span>Send it from your AnomaPay account on BNB Chain.</span>
         <a className={link ? 'btn' : 'btn primary'} href={ANOMAPAY_APP_URL} target="_blank" rel="noopener noreferrer">
           Open AnomaPay
         </a>
@@ -188,7 +184,7 @@ function PayAddress({ invoice, address, total }: { invoice: Invoice; address: st
             Pay {total} in AnomaPay
           </a>
           <p className="hint">
-            AnomaPay opens in a new tab with the account and the amount filled in. It shows the fee before you confirm.
+            AnomaPay opens in a new tab with the account and the amount filled in. You log in and confirm there.
           </p>
         </>
       )}

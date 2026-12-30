@@ -3,6 +3,7 @@
  *
  * The payment is built, checked and handed over by src/walletPayment.ts. This file only connects
  * it to the page: which invoices qualify, which wallet to ask, and what the receipt keeps.
+ * Switched off on the published page: see switches.ts.
  */
 import { formatUnits, keccak256, parseUnits, stringToHex } from 'viem';
 import { ensureAnomaWasm } from '../../../src/anomaArm';
@@ -20,6 +21,7 @@ import {
 } from '../../../src/walletPayment';
 import { displayAmount, isoDate, type Invoice } from './invoice';
 import type { Receipt } from './receipt';
+import { PAY_FROM_WALLET } from './switches';
 
 export interface WalletPayment {
   kind: 'wallet';
@@ -39,7 +41,7 @@ const rawAmount = (i: Invoice): bigint => parseUnits(i.amount, BSC_TOKENS[i.curr
 
 /** Null when this kind of invoice can't be paid from a wallet at all. */
 export function walletAllowed(invoice: Invoice): 'yes' | 'too-much' | null {
-  if (!ANOMAPAY_SERVICE_URL || invoice.payTo.kind !== 'address') return null;
+  if (!PAY_FROM_WALLET || invoice.payTo.kind !== 'address') return null;
   return rawAmount(invoice) > DEFAULT_LIVE_LIMIT_RAW ? 'too-much' : 'yes';
 }
 
@@ -47,7 +49,7 @@ export function walletAllowed(invoice: Invoice): 'yes' | 'too-much' | null {
 export const sealOf = (invoice: Invoice): string => keccak256(stringToHex(JSON.stringify(invoice)));
 export const tieText = (number: string, seal: string): string => `${number}|${seal}`;
 
-const service = (): AnomaPayBackend => createHttpBackend({ baseUrl: ANOMAPAY_SERVICE_URL! });
+const service = (): AnomaPayBackend => createHttpBackend({ baseUrl: ANOMAPAY_SERVICE_URL });
 
 async function findWallet(): Promise<WalletProvider | null> {
   const w = window as Window & { ethereum?: WalletProvider };

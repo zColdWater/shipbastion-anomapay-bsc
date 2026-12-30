@@ -48,9 +48,9 @@ export const ANOMAPAY_APP_URL = 'https://anomapay.app/enter';
  * but Anoma's guide for developers still says to ask Heliax for access, and AnomaPay's terms
  * let it refuse some regions. We have not met such a refusal. If the service answers 451, this
  * project passes that on and does not work around it.
- * Set this to null and rebuild the page to switch "Pay from your wallet" off.
+ * The published page does not contain this address: see web/src/lib/switches.ts.
  */
-export const ANOMAPAY_SERVICE_URL: string | null = 'https://pay.v2.prod.heliax.app';
+export const ANOMAPAY_SERVICE_URL = 'https://pay.v2.prod.heliax.app';
 
 /**
  * Public nodes that still return receipts for payments made days ago and answer browsers

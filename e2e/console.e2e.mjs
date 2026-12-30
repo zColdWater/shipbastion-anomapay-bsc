@@ -6,17 +6,22 @@
  * SITE_DIR   folder with the built page (default ../docs)
  * SHOTS_DIR  save screenshots here (default: none)
  * FIXTURES   default ../test/fixtures/settlements.json
- * Needs Playwright and `npm run build`. Uses only a local server. BNB Chain nodes, the wallet and
- * AnomaPay's service are simulated, and a request to any other host fails the test.
+ * Needs Playwright, `npm run build` and `npm run web:install`. Uses only a local server. BNB Chain
+ * nodes, the wallet and AnomaPay's service are simulated, and a request to any other host fails the test.
+ *
+ * "Pay from your wallet" is not on the published page. Its two tests build a copy of the page that has it,
+ * in a temporary folder.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createPersonaIdentity, initAnomaArmNode, readRequestLink } from '../dist/node.js';
+import { buildRequestLink, createPersonaIdentity, initAnomaArmNode, readRequestLink } from '../dist/node.js';
 import { openFork } from '../test/helpers/fork.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
@@ -28,15 +33,37 @@ const CHAIN = JSON.parse(fs.readFileSync(process.env.FIXTURES ?? path.join(HERE,
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 const BANNED = /\b(encrypt\w*|decrypt\w*|nullifiers?|commitments?|zero.?knowledge|zk|proofs?|shielded|hash(es)?|keccak\w*|wasm|signatures?|keyring|cryptograph\w*|merkle|witness)\b/i;
 
-function serve() {
+function serve(site = SITE) {
   const server = http.createServer((req, res) => {
     const rel = decodeURIComponent((req.url ?? '/').split('?')[0]).replace(/^\/app\//, '/');
-    const file = path.join(SITE, rel === '/' ? 'index.html' : rel);
-    if (!file.startsWith(SITE) || !fs.existsSync(file)) return res.writeHead(404).end();
+    const file = path.join(site, rel === '/' ? 'index.html' : rel);
+    if (!file.startsWith(site) || !fs.existsSync(file)) return res.writeHead(404).end();
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
     fs.createReadStream(file).pipe(res);
   });
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, base: `http://127.0.0.1:${server.address().port}/app/` })));
+}
+
+/** The page with "Pay from your wallet" switched on (web/src/lib/switches.ts). Never the published one. */
+let walletSite;
+function siteWithWallet() {
+  if (!walletSite) {
+    walletSite = fs.mkdtempSync(path.join(os.tmpdir(), 'with-wallet-'));
+    process.on('exit', () => fs.rmSync(walletSite, { recursive: true, force: true }));
+    execFileSync('npm', ['--prefix', 'web', 'run', 'build', '--', '--outDir', walletSite, '--emptyOutDir'], {
+      cwd: path.join(HERE, '..'), env: { ...process.env, PAY_FROM_WALLET: 'on' }, stdio: ['ignore', 'ignore', 'inherit'],
+    });
+  }
+  return walletSite;
+}
+
+/** Reads an invoice or receipt link, and writes one the way anybody could: with any content and a matching check sum. */
+const readLink = (href) => JSON.parse(Buffer.from(href.split('=')[1].split('.')[0], 'base64url').toString());
+function writeLink(base, route, value) {
+  const body = Buffer.from(JSON.stringify(value)).toString('base64url');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < body.length; i++) { h ^= body.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return `${base}#${route}=${body}.${(h >>> 0).toString(36)}`;
 }
 
 /** Throwaway AnomaPay accounts, made for this run. */
@@ -120,6 +147,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       assert.ok(bare.includes('1,200.00') && bare.includes('Full wallet address') && !bare.includes('Landing page'));
       await readable('create, ordinary transfer');
       await page.getByRole('radio', { name: 'AnomaPay', exact: true }).check();
+      assert.match(await page.locator('.opening').innerText(), /says whether the public can see that payment, and whether it is older than your invoice/);
       const top = async (id) => { const b = await page.getByTestId(id).boundingBox(); return b.y >= 0 && b.y + b.height <= viewport.height; };
       assert.ok((await top('live-check')) && (await top('try-example')), 'both buttons are on the first screen');
 
@@ -266,17 +294,9 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       r = await open(fullReceipt);
       await r.getByText('Example Client Ltd').waitFor();
       await r.close();
-      const forged = await page.evaluate((href) => {
-        const d = href.split('#receipt=')[1].split('.')[0];
-        const v = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(d.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
-        v.amount = '9200';
-        const b = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(v)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        let h = 0x811c9dc5;
-        for (let i = 0; i < b.length; i++) { h ^= b.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-        return `${href.split('#')[0]}#receipt=${b}.${(h >>> 0).toString(36)}`;
-      }, receipt);
-      r = await open(forged);
+      r = await open(writeLink(base, 'receipt', { ...readLink(receipt), amount: '9200' }));
       await r.getByRole('heading', { name: 'This receipt was changed' }).waitFor();
+      await r.getByText('What doesn’t match the payment: the amount or the payment code. Ask for the original link.').waitFor();
       if (SHOTS) await r.screenshot({ path: path.join(SHOTS, `${prefix}-7-receipt-changed.png`) });
       await r.close();
 
@@ -320,7 +340,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await page.getByRole('link', { name: 'New invoice' }).click();
       await page.getByLabel('Amount', { exact: true }).fill('1,250');
       await bill(request);
-      await page.locator('.field-error', { hasText: 'That link asks for 1200 USDC, and this invoice is for 1250 USDC.' }).waitFor();
+      await page.locator('.field-error', { hasText: 'That link asks for 1200 USDC, and this invoice is for 1250 USDC. Get the right one from AnomaPay.' }).waitFor();
       await page.getByLabel('Amount', { exact: true }).fill('1,200.00');
       await page.getByTestId('create').click();
       await page.getByTestId('open-as-client').click();
@@ -464,7 +484,7 @@ const cents = (n) => BigInt(Math.round(n * 100)) * 10n ** 16n;
 
 for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', PHONE]]) {
   test(`pay from a wallet, on a copy of BNB Chain, ${kind}, ${name}`, async () => {
-    const { server, base } = await serve();
+    const { server, base } = await serve(siteWithWallet());
     const browser = await playwright[kind].launch();
     const fork = await openFork();
     try {
@@ -569,16 +589,12 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await page.close();
 
       // Edited receipts and other transactions are refused
-      const edit = (href, change) => freelancer.evaluate(([href, change]) => {
-        const v = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(href.split('#receipt=')[1].split('.')[0].replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
-        const { chain, ...rest } = change;
-        const b = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ ...v, ...rest, chain: { ...v.chain, ...chain } })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        let h = 0x811c9dc5;
-        for (let i = 0; i < b.length; i++) { h ^= b.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-        return `${href.split('#')[0]}#receipt=${b}.${(h >>> 0).toString(36)}`;
-      }, [href, change]);
+      const edit = (href, { chain, ...rest }) => {
+        const was = readLink(href);
+        return writeLink(base, 'receipt', { ...was, ...rest, chain: { ...was.chain, ...chain } });
+      };
       for (const change of [{ amount: '4.25' }, { currency: 'USDT' }, { paidTo: SOMEONE }]) {
-        page = await open(await edit(receipt, change));
+        page = await open(edit(receipt, change));
         await page.getByRole('heading', { name: 'This receipt was changed' }).waitFor();
         assert.equal(await page.getByTestId('receipt-check').count(), 0);
         await page.close();
@@ -589,7 +605,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
         [{ chain: { hash: elsewhere.hash } }, /this payment isn’t in it/],
         [{ chain: { hash: `0x${'cd'.repeat(32)}` } }, /no record of the transaction/],
       ]) {
-        page = await open(await edit(receipt, change));
+        page = await open(edit(receipt, change));
         const text = await verdict(page);
         assert.match(text, want);
         assert.equal(await page.getByTestId('receipt-title').innerText(), 'This receipt doesn’t show a payment');
@@ -631,6 +647,115 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
 
       assert.deepEqual(problems, [], 'page errors');
       assert.deepEqual([...new Set(outside)].filter((h) => h !== 'pay.v2.prod.heliax.app' && !h.startsWith('bsc-dataseed')), [], 'requests to other hosts');
+    } finally {
+      await browser.close();
+      await new Promise((ok) => server.close(ok));
+    }
+  });
+}
+
+/** The published page, opened with links that somebody wrote by hand. */
+const WALLET_CALLS = () => {
+  window.asked = [];
+  const provider = { request: async (r) => { window.asked.push(r.method); throw new Error('no'); } };
+  window.ethereum = provider;
+  window.addEventListener('eip6963:requestProvider', () => window.asked.push('eip6963') && window.dispatchEvent(new CustomEvent('eip6963:announceProvider', { detail: { provider } })));
+};
+
+for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['mobile', PHONE]]) {
+  test(`links written by hand, ${kind}, ${name}`, async () => {
+    const { server, base } = await serve();
+    const browser = await playwright[kind].launch();
+    try {
+      const context = await browser.newContext(options(kind, viewport));
+      const outside = [], problems = [];
+      context.on('request', (r) => { if (!r.url().startsWith(base.replace('/app/', '')) && !r.url().startsWith('data:')) outside.push(r.url()); });
+      await context.addInitScript(WALLET_CALLS);
+      const open = async (href) => { const p = await context.newPage(); p.on('pageerror', (e) => problems.push(e.message)); await p.goto(href); return p; };
+      const invoice = {
+        id: 'a1', number: 'INV-1', from: 'Sample Studio', client: 'Example Client Ltd', work: 'Landing page', amount: '3.25', currency: 'USDC',
+        issued: '2026-12-30', madeAt: '2026-12-30T10:00:00.000Z', payTo: { kind: 'address', address: PAYEE },
+      };
+      const shot = async (p, n) => {
+        if (!SHOTS) return;
+        fs.mkdirSync(SHOTS, { recursive: true });
+        await p.screenshot({ path: path.join(SHOTS, `${kind === 'chromium' ? '' : `${kind}-`}${name}-12-${n}.png`), fullPage: true });
+      };
+
+      // A small invoice for a real account, in a browser with a wallet: AnomaPay is the way to pay, and the wallet is never asked
+      for (const href of [writeLink(base, 'pay', invoice), writeLink(`${base}?PAY_FROM_WALLET=on&wallet=1`, 'pay', { ...invoice, wallet: true, payFromWallet: 'on' })]) {
+        const p = await open(href);
+        await p.getByTestId('pay-in-app').waitFor();
+        await p.waitForTimeout(600);
+        const text = await p.locator('main').innerText();
+        assert.ok(!/from your wallet|from this wallet|connect wallet|ordinary wallet|beta/i.test(text), 'the page offers to pay from a wallet');
+        assert.match(text, /Pay from your AnomaPay balance and the public won’t see who paid, who was paid, how much or what for\. Adding money to that balance does show your wallet and the amount you add\./);
+        assert.equal(await p.getByTestId('wallet-pay').count(), 0);
+        assert.deepEqual(await p.evaluate(() => window.asked), [], 'the wallet was asked');
+        await shot(p, 'pay');
+        await p.close();
+      }
+
+      // An account that isn't one, or an AnomaPay link that asks for something else. The same with the payment tool blocked.
+      const request = (address, amount) => buildRequestLink({ payAddress: address, symbol: 'USDC', amount });
+      for (const down of [false, true]) {
+        if (down) await context.route('**/*.wasm', (r) => r.abort());
+        for (const [payTo, why] of [
+          [{ kind: 'address', address: 'abc' }, /isn’t a valid AnomaPay account\./],
+          [{ kind: 'address', address: `${PAYEE.slice(0, -1)}${PAYEE.at(-1) === 'x' ? 'y' : 'x'}` }, /isn’t a valid AnomaPay account\./],
+          [{ kind: 'address', address: USDC }, /isn’t a valid AnomaPay account\./],
+          [{ kind: 'practice', address: 'abc' }, /isn’t a valid AnomaPay account\./],
+          [{ kind: 'link', url: 'https://anomapay.app/personal/pay/abc' }, /AnomaPay link on it is incomplete or damaged\./],
+          [{ kind: 'link', url: request(PAYEE, '325') }, /asks for 325 USDC, and this invoice is for 3\.25 USDC\./],
+        ]) for (const route of ['pay', 'send']) {
+          const p = await open(writeLink(base, route, { ...invoice, payTo }));
+          await p.getByRole('heading', { name: 'This invoice can’t be paid' }).waitFor();
+          const text = await p.locator('main').innerText();
+          assert.match(text, why);
+          assert.match(text, /Don’t send any money\. Ask Sample Studio for a new invoice\./);
+          assert.equal(await p.locator('main a[href*="anomapay.app"], main input, main code').count(), 0, 'nothing to pay or to copy');
+          if (!down && payTo.address === 'abc' && payTo.kind === 'address' && route === 'pay') await shot(p, 'refused');
+          await p.close();
+        }
+      }
+      await context.unroute('**/*.wasm');
+      for (const payTo of [{ kind: 'link', url: 'https://anomapay.app.example.com/personal/pay/abc' }, { kind: 'wallet', address: PAYEE }]) {
+        const p = await open(writeLink(base, 'pay', { ...invoice, payTo }));
+        await p.getByRole('heading', { name: 'This invoice link is incomplete' }).waitFor();
+        await p.close();
+      }
+
+      // A receipt that claims a payment from a wallet
+      let p = await open(base);
+      await p.getByTestId('try-example').click();
+      await p.getByTestId('open-as-client').click();
+      await p.getByTestId('practice-total').waitFor();
+      await p.getByTestId('pay').click();
+      await p.locator('.viewer input[value=accountant]').check();
+      const practice = readLink(await p.getByTestId('open-receipt').getAttribute('href'));
+      await p.close();
+      p = await open(writeLink(base, 'receipt', { ...practice, chain: { hash: CHAIN.deposit.hash, seal: `0x${'11'.repeat(32)}`, tie: { wallet: PAYEE_WALLET, key: 'AA', randSeed: 'AA' } } }));
+      await p.getByRole('heading', { name: 'This receipt can’t be checked here' }).waitFor();
+      assert.ok(!/was paid|reached the account/i.test(await p.locator('main').innerText()));
+      await p.close();
+
+      // The freelancer's side: the check is under the invoice they sent, and knows how old the invoice is
+      assert.deepEqual(outside, [], 'requests to other hosts');
+      await context.route('https://bsc-dataseed*/**', (route) => {
+        const { method } = route.request().postDataJSON();
+        const result = method === 'eth_getBlockByNumber' ? { timestamp: `0x${(Date.parse(invoice.madeAt) / 1000 - 3600).toString(16)}` } : CHAIN.private.receipt;
+        return route.fulfill({ json: { jsonrpc: '2.0', id: 1, result }, headers: { 'access-control-allow-origin': '*' } });
+      });
+      p = await open(writeLink(base, 'send', invoice));
+      await p.getByRole('heading', { name: 'Once Example Client Ltd has paid' }).waitFor();
+      await p.getByLabel(/Check a payment on BNB Chain/).fill(CHAIN.private.hash);
+      await p.getByTestId('chain-check').click();
+      await p.getByTestId('chain-result').waitFor();
+      assert.deepEqual(await p.getByTestId('chain-result').locator('strong').allInnerTexts(), ['This payment is private.', 'It can’t be the payment for this invoice.']);
+      assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'scrolls sideways');
+      await shot(p, 'send-checked');
+      assert.deepEqual(problems, [], 'page errors');
+      assert.ok(outside.every((u) => u.startsWith('https://bsc-dataseed')));
     } finally {
       await browser.close();
       await new Promise((ok) => server.close(ok));

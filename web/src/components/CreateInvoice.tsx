@@ -18,6 +18,7 @@ import {
   type PayTo,
 } from '../lib/invoice';
 import { clearAll, loadAll, save, storageBlocked, type SavedInvoice } from '../lib/store';
+import { PAY_FROM_WALLET } from '../lib/switches';
 import { WALLET_LIMIT } from '../lib/wallet';
 import { InvoicePaper } from './InvoicePaper';
 import { Opening } from './Opening';
@@ -62,13 +63,13 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
       const target = draft.payTarget.trim();
       if (draft.payMode === 'real' && isAnomaPayLink(target)) {
         const mismatch = linkMismatch(target, parseAmount(draft.amount)!, draft.currency);
-        if (mismatch) return void show({ payTarget: mismatch });
+        if (mismatch) return void show({ payTarget: `That link ${mismatch}. Get the right one from AnomaPay.` });
         payTo = { kind: 'link', url: target };
       } else if (draft.payMode === 'practice') {
         const account = await createPracticeAccount();
         payTo = { kind: 'practice', address: account.address };
         key = account.key;
-      } else if (await isRealAddress(target)) {
+      } else if (isRealAddress(target)) {
         payTo = { kind: 'address', address: target };
       } else {
         show({
@@ -234,7 +235,7 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
                 />
                 <span>
                   <strong>My AnomaPay account</strong>
-                  Your client pays you for real, in AnomaPay or, for small amounts, from an ordinary wallet.
+                  Your client pays you for real, in AnomaPay{PAY_FROM_WALLET && ' or, for small amounts, from an ordinary wallet'}.
                 </span>
               </label>
             </fieldset>
@@ -249,7 +250,7 @@ export function CreateInvoice({ onCreated }: { onCreated: (invoice: Invoice) => 
                   value={draft.payTarget}
                   onChange={(e) => set('payTarget', e.target.value)}
                 />,
-                `You get this from your account at anomapay.app. With the address, your client can also pay up to ${WALLET_LIMIT} ${draft.currency} from an ordinary wallet (beta).`
+                `You get this from your account at anomapay.app.${PAY_FROM_WALLET ? ` With the address, your client can also pay up to ${WALLET_LIMIT} ${draft.currency} from an ordinary wallet (beta).` : ''}`
               )}
 
             {failed === 'form' && (

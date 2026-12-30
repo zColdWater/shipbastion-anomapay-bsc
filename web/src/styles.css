@@ -113,6 +113,11 @@ select {
   text-wrap: pretty;
 }
 
+.lede.point {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .hint {
   margin-top: 10px;
   font-size: 0.9375rem;
@@ -347,7 +352,8 @@ select {
 
 /* ---------- paying from a wallet ---------- */
 
-.from-wallet {
+.from-wallet,
+.afterwards {
   margin-top: 32px;
   padding-top: 24px;
   border-top: 1px solid var(--rule);

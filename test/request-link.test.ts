@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import {
+  hasNoAccount,
   buildRequestLink,
   createPersonaIdentity,
   initAnomaArmNode,
@@ -56,5 +57,14 @@ describe('AnomaPay request link', () => {
     const at = link.length - 120;
     const edited = link.slice(0, at) + (link[at] === 'x' ? 'y' : 'x') + link.slice(at + 1);
     assert.equal(readRequestLink(edited), null, 'one changed letter breaks the check sum of the account');
+  });
+
+  it('knows a payment link that names no valid account, and leaves other AnomaPay links alone', () => {
+    const link = buildRequestLink({ payAddress: payees[0].payAddress, symbol: 'USDC', amount: '5' });
+    assert.equal(hasNoAccount(link), false);
+    assert.equal(hasNoAccount('https://anomapay.app/personal/dashboard'), false);
+    for (const bad of ['abc', '', '0OIl', link.split('/').pop()!.slice(0, 100)]) {
+      assert.equal(hasNoAccount(`https://anomapay.app/personal/pay/${bad}`), true, bad);
+    }
   });
 });

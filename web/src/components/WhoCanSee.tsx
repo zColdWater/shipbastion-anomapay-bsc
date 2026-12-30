@@ -237,8 +237,8 @@ function Caption({
       return (
         <>
           <p>
-            People can tell that some private payment went through AnomaPay. They can’t tell who paid, who was paid, or
-            how much.
+            {practice ? 'People' : 'If it was paid from an AnomaPay balance, people'} can tell that some private payment
+            went through AnomaPay. They can’t tell who paid, who was paid, or how much.
           </p>
           {practice && !practice.strangerOpenedNote && (
             <p className="tested">Tested when this was paid: a stranger’s account couldn’t open the payment note.</p>

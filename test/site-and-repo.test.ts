@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { ANOMAPAY_SERVICE_URL } from '../dist/index.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCS = path.join(ROOT, 'docs');
@@ -70,6 +71,18 @@ describe('Static site in docs/', () => {
         assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0, 4).toString('hex'), '0061736d');
       }
     });
+  });
+
+  it('is built without "Pay from your wallet": no wallet request, no service address, no button', () => {
+    const assets = path.join(DOCS, 'assets');
+    const built = fs.readdirSync(assets).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(assets, f), 'utf8')).join('\n');
+    const used = ['src/constants.ts', 'src/walletPayment.ts', 'web/src/components/PayFromWallet.tsx', 'web/src/lib/wallet.ts']
+      .map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8'))
+      .join('\n');
+    for (const text of [new URL(ANOMAPAY_SERVICE_URL).host, 'eth_requestAccounts', 'eth_sendTransaction', 'eth_signTypedData_v4', 'eip6963:requestProvider', 'Connect wallet']) {
+      assert.ok(used.includes(text), `${text} is no longer how the wallet payment works, so this test checks nothing`);
+      assert.equal(built.includes(text), false, `docs/ contains ${text}: build it without PAY_FROM_WALLET`);
+    }
   });
 });
 

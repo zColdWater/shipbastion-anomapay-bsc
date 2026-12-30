@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { checkSettlement, type Settlement } from '../../../src/settlement';
 import { paidBeforeInvoice, type Invoice } from '../lib/invoice';
+import { PAY_FROM_WALLET } from '../lib/switches';
 import { Problem } from './ui';
 
 /**
@@ -180,7 +181,7 @@ function matchToInvoice(kind: keyof typeof PRIVACY, older: boolean | null, invoi
     return {
       warn: true,
       title: 'This doesn’t show who it was for.',
-      text: 'It may be a client moving their own money in. If they paid from their wallet on this page, ask for the receipt link instead: it can be checked.',
+      text: `It may be a client moving their own money in.${PAY_FROM_WALLET ? ' If they paid from their wallet on this page, ask for the receipt link instead: it can be checked.' : ''}`,
     };
   }
   if (older === null) {
