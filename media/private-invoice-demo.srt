@@ -36,53 +36,53 @@ Anyone online: some private payment happened. Not who paid, how much, or what fo
 
 10
 00:00:53,133 --> 00:00:56,600
-You see everything.
+You see your whole invoice.
 
 11
 00:00:56,600 --> 00:01:02,867
 Your client sees the invoice, but not your balance or your other clients.
 
 12
-00:01:02,867 --> 00:01:10,200
-AnomaPay’s service briefly sees both accounts and the amount. It never gets the invoice.
+00:01:02,867 --> 00:01:09,833
+AnomaPay’s service sees both accounts and the amount. The invoice isn’t sent to it.
 
 13
-00:01:10,200 --> 00:01:16,900
+00:01:09,833 --> 00:01:16,533
 Your accountant sees only the receipt you choose to share.
 
 14
-00:01:16,900 --> 00:01:22,900
-The receipt checks itself: amount, currency and account must match the payment code.
+00:01:16,533 --> 00:01:23,033
+Amount, currency and account must fit the receipt’s code. Number and date can’t be checked.
 
 15
-00:01:22,900 --> 00:01:28,067
-Now we edit the link to say 9,200 instead of 1,200. The page catches it.
+00:01:23,033 --> 00:01:28,767
+Now we change only the amount in the link, to 9,200. It no longer fits the code.
 
 16
-00:01:28,067 --> 00:01:34,367
-For a real payment, paste your AnomaPay address instead.
+00:01:28,767 --> 00:01:37,300
+For a real payment the example goes. Write your own, and paste your AnomaPay address.
 
 17
-00:01:34,367 --> 00:01:40,733
-Your client presses one button, and AnomaPay opens with the account and amount filled in.
+00:01:37,300 --> 00:01:43,600
+Your client needs an AnomaPay account with money in it. This button opens it, filled in.
 
 18
-00:01:40,733 --> 00:01:48,900
+00:01:43,600 --> 00:01:51,767
 Afterwards, paste a payment’s code here. We try the stranger’s payment again.
 
 19
-00:01:48,900 --> 00:01:55,600
-It is private, but older than this invoice. So it can’t be the payment for it.
+00:01:51,767 --> 00:01:57,467
+It is private, but older than this invoice. The page warns you.
 
 20
-00:01:55,600 --> 00:02:03,633
+00:01:57,467 --> 00:02:05,500
 It also says what is not private, like moving money in or out of AnomaPay.
 
 21
-00:02:03,633 --> 00:02:10,067
+00:02:05,500 --> 00:02:11,933
 For the technical reader: what the SDK built, what was checked, and that nothing was sent.
 
 22
-00:02:10,067 --> 00:02:17,067
+00:02:11,933 --> 00:02:18,933
 What works today, and what doesn’t yet. Demo and source code: links below the video.
 

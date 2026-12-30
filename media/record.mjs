@@ -214,7 +214,7 @@ await page.getByTestId('practice-total').waitFor(); // the payment is built and 
 cut();
 say('Your client opens the link and pays. This demo payment is practice: no real money moves.');
 await glide({ x: 300, y: 500 });
-await settle(4);
+await settle(3);
 await click(page.getByTestId('pay'), 0.9);
 await results.waitFor();
 const resultUrl = page.url();
@@ -230,10 +230,10 @@ await settle(0.5);
 say('Anyone online: some private payment happened. Not who paid, how much, or what for.');
 await settle(5);
 for (const [who, text, sec] of [
-  ['freelancer', 'You see everything.', 2.2],
+  ['freelancer', 'You see your whole invoice.', 2.2],
   ['client', 'Your client sees the invoice, but not your balance or your other clients.', 4],
-  ['anomapay', 'AnomaPay’s service briefly sees both accounts and the amount. It never gets the invoice.', 5],
-  ['accountant', 'Your accountant sees only the receipt you choose to share.', 3],
+  ['anomapay', 'AnomaPay’s service sees both accounts and the amount. The invoice isn’t sent to it.', 5],
+  ['accountant', 'Your accountant sees only the receipt you choose to share.', 2],
 ]) {
   await click(viewer(who), 0.6, 0.62, 0.5);
   if (!(await viewer(who).locator('input').isChecked())) throw new Error(`${who} is not selected`);
@@ -242,18 +242,18 @@ for (const [who, text, sec] of [
   await settle(sec);
 }
 
-// ---------- 5. The receipt checks itself ----------
+// ---------- 5. What the receipt can show, and what it can't ----------
 const openReceipt = page.getByTestId('open-receipt');
 const receiptLink = await openReceipt.getAttribute('href');
 await camera(WIDE, 0.7);
 await scrollTo(await scrollFor(openReceipt, 540, 'bottom'), 0.7);
 await click(openReceipt, 0.7);
-await page.getByRole('heading', { name: 'This receipt hasn’t been changed' }).waitFor();
+await page.getByRole('heading', { name: 'Amount, currency and account fit the payment code' }).waitFor();
 cut();
-say('The receipt checks itself: amount, currency and account must match the payment code.');
+say('Amount, currency and account must fit the receipt’s code. Number and date can’t be checked.');
 await settle(5);
 const changed = await page.evaluate((href) => {
-  // The same edit a dishonest sender could make by hand: 1,200 becomes 9,200, checksum repaired.
+  // The simplest edit anyone could make by hand: 1,200 becomes 9,200, checksum repaired, payment code left alone.
   const body = href.split('#receipt=')[1].split('.')[0];
   const value = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
   value.amount = '9200';
@@ -263,9 +263,9 @@ const changed = await page.evaluate((href) => {
   return `${href.split('#')[0]}#receipt=${b}.${(h >>> 0).toString(36)}`;
 }, receiptLink);
 await page.goto(changed);
-await page.getByRole('heading', { name: 'This receipt was changed' }).waitFor();
+await page.getByRole('heading', { name: 'This receipt doesn’t fit its payment code' }).waitFor();
 cut();
-say('Now we edit the link to say 9,200 instead of 1,200. The page catches it.');
+say('Now we change only the amount in the link, to 9,200. It no longer fits the code.');
 await settle(5);
 
 // ---------- 6. A real invoice: one button in AnomaPay, and a check afterwards ----------
@@ -273,14 +273,20 @@ await page.goto(base);
 await tryIt.waitFor();
 const account = await page.evaluate(() => /"address":"([^"]+)"/.exec(Object.values(localStorage).join(' '))?.[1]);
 const real = page.getByRole('radio', { name: /My AnomaPay account/ });
-await page.evaluate((y) => window.scrollTo(0, y), await scrollFor(real, 250));
+await page.evaluate((y) => window.scrollTo(0, y), await scrollFor(real, 405));
 cut(14);
 cur = { x: 640, y: 330 };
 await page.mouse.move(cur.x, cur.y);
-say('For a real payment, paste your AnomaPay address instead.');
-await hold(0.9);
-await click(real, 0.8);
-await hold(0.5);
+say('For a real payment the example goes. Write your own, and paste your AnomaPay address.');
+await hold(0.7);
+await click(real, 0.7);
+await hold(0.8);
+await click(page.getByLabel('Your name or business'), 0.6, 0.3);
+for (const text of ['Your Studio', 'Your Client Ltd', 'Logo design', '800']) {
+  await page.keyboard.insertText(text);
+  await hold(0.3);
+  if (text !== '800') await page.keyboard.press('Tab');
+}
 const target = page.getByLabel(/request link or address/);
 await click(target, 0.6, 0.4);
 await target.fill(account); // a throwaway sample account
@@ -293,7 +299,7 @@ const sent = page.url();
 await page.goto(await asClient.getAttribute('href'));
 await page.getByTestId('mark-paid').waitFor();
 cut();
-say('Your client presses one button, and AnomaPay opens with the account and amount filled in.');
+say('Your client needs an AnomaPay account with money in it. This button opens it, filled in.');
 await point(page.getByTestId('pay-in-app'), 0.9, 0.8);
 await settle(4);
 
@@ -314,13 +320,13 @@ const askedAgain = Date.now();
 const checkingAgain = await grab();
 await found.waitFor({ timeout: 30_000 });
 push(checkingAgain, frames(Math.max(0.3, (Date.now() - askedAgain) / 1000))); // the real wait, not shortened
-await page.getByText('It can’t be the payment for this invoice.').waitFor();
+await page.getByText('It is older than this invoice.').waitFor();
 cut(5);
-say('It is private, but older than this invoice. So it can’t be the payment for it.');
+say('It is private, but older than this invoice. The page warns you.');
 await glide({ x: 900, y: 200 }, 0.4); // off the text
 await scrollTo(await scrollFor(found, 560, 'bottom'), 0.6);
 await camera(fit(await boxOf(found), 24, 1.5), 0.8);
-await settle(4.5);
+await settle(3.5);
 await camera(WIDE, 0.4);
 
 // ---------- 7. What isn't private, and the details ----------

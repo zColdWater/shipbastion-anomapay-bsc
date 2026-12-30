@@ -53,7 +53,7 @@ const before = await copy();
 
 await page.locator('.viewer input[value=accountant]').check();
 await page.getByTestId('open-receipt').click();
-await page.getByRole('heading', { name: 'This receipt hasn’t been changed' }).waitFor();
+await page.getByRole('heading', { name: 'Amount, currency and account fit the payment code' }).waitFor();
 await page.screenshot({ path: out('image-3-receipt.png') });
 
 const LOGO = `<svg viewBox="0 0 28 28" width="100%" height="100%"><rect x="9" y="8" width="16" height="19" fill="#f7c6cf" stroke="#17204a" stroke-width="1.5"/><rect x="6" y="4.5" width="16" height="19" fill="#fbe88a" stroke="#17204a" stroke-width="1.5"/><rect x="3" y="1" width="16" height="19" fill="#fff" stroke="#17204a" stroke-width="1.5"/><rect x="6" y="6" width="10" height="3" fill="#17204a"/><rect x="6" y="12" width="6" height="3" fill="#17204a"/></svg>`;
