@@ -253,7 +253,8 @@ cut();
 say('Amount, currency and account must fit the receipt’s code. Number and date can’t be checked.');
 await settle(5);
 const changed = await page.evaluate((href) => {
-  // The simplest edit anyone could make by hand: 1,200 becomes 9,200, checksum repaired, payment code left alone.
+  // A receipt that says 9,200 next to the code for 1,200. The link gets a new check sum too: with the old one
+  // the page wouldn't open it, and would say that the link is incomplete or was changed.
   const body = href.split('#receipt=')[1].split('.')[0];
   const value = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))));
   value.amount = '9200';
@@ -265,7 +266,7 @@ const changed = await page.evaluate((href) => {
 await page.goto(changed);
 await page.getByRole('heading', { name: 'This receipt doesn’t fit its payment code' }).waitFor();
 cut();
-say('Now we change only the amount in the link, to 9,200. It no longer fits the code.');
+say('Now a receipt says 9,200 next to the code for 1,200. It doesn’t fit.');
 await settle(5);
 
 // ---------- 6. A real invoice: one button in AnomaPay, and a check afterwards ----------

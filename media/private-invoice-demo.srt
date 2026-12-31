@@ -55,34 +55,34 @@ Your accountant sees only the receipt you choose to share.
 Amount, currency and account must fit the receipt’s code. Number and date can’t be checked.
 
 15
-00:01:23,033 --> 00:01:28,767
-Now we change only the amount in the link, to 9,200. It no longer fits the code.
+00:01:23,033 --> 00:01:28,033
+Now a receipt says 9,200 next to the code for 1,200. It doesn’t fit.
 
 16
-00:01:28,767 --> 00:01:37,300
+00:01:28,033 --> 00:01:36,567
 For a real payment the example goes. Write your own, and paste your AnomaPay address.
 
 17
-00:01:37,300 --> 00:01:43,600
+00:01:36,567 --> 00:01:42,867
 Your client needs an AnomaPay account with money in it. This button opens it, filled in.
 
 18
-00:01:43,600 --> 00:01:51,767
+00:01:42,867 --> 00:01:51,067
 Afterwards, paste a payment’s code here. We try the stranger’s payment again.
 
 19
-00:01:51,767 --> 00:01:57,467
+00:01:51,067 --> 00:01:56,767
 It is private, but older than this invoice. The page warns you.
 
 20
-00:01:57,467 --> 00:02:05,500
+00:01:56,767 --> 00:02:04,800
 It also says what is not private, like moving money in or out of AnomaPay.
 
 21
-00:02:05,500 --> 00:02:11,933
+00:02:04,800 --> 00:02:11,233
 For the technical reader: what the SDK built, what was checked, and that nothing was sent.
 
 22
-00:02:11,933 --> 00:02:18,933
+00:02:11,233 --> 00:02:18,233
 What works today, and what doesn’t yet. Demo and source code: links below the video.
 
