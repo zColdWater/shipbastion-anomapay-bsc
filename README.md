@@ -28,7 +28,7 @@ AnomaPay hides this for as long as the money stays inside it. If your client sen
 2. Beside it, switch the same invoice between **AnomaPay** and **an ordinary transfer**.
 3. Press **Pay this example in practice**, **Open it as the client**, then **Pay 1,200.00 USDC privately**.
 4. Pick a person to see their copy: the freelancer, the client, anyone online, AnomaPay or the accountant.
-5. Under **Accountant**, open the receipt. The page works its payment code out again from the amount, the currency and the account. It also says what it can't check.
+5. Under **Accountant**, open the receipt. The page works its payment code out again from the amount, the currency and most of the account address. It also says what it can't check.
 
 The same check runs from the command line, in a copy of the code:
 
@@ -58,7 +58,11 @@ It should say `Private payment confirmed in block 142012152`.
 | In AnomaPay | Presses one button, then logs in and confirms in AnomaPay's app. Needs an account there with money in it | From an AnomaPay balance: that some private payment happened | No. Look in AnomaPay |
 | Practice | Presses one button | Nothing: no money moves | No |
 
-**What the receipt can show.** After a practice payment you can open a receipt link. The page works the payment code out again from the amount, the currency and the account in that link, and says whether it gets the same code. That catches a receipt where one of the three was edited and the code was left as it was. It doesn't make the receipt an original: the invoice number, the date, the names and the work are not part of the code, and anyone can make a new code for another amount. A practice receipt has nothing on BNB Chain to compare it with. Next to the result, the page says what it can't check.
+**What the receipt can show.** After a practice payment you can open a receipt link. The page works the payment code out again from the amount, the currency and the account in that link, and says whether it gets the same code. If one of the three was edited and the code was left as it was, the receipt doesn't fit, except for one part of the account address (its discovery key), which isn't in the code: a change there isn't noticed.
+
+It doesn't make the receipt an original. The invoice number, the date, the names and the work are not part of the code. Someone who also makes a new code to fit can change the amount, the currency and the account without being caught, and a practice receipt has nothing on BNB Chain to compare it with. Next to the result, the page says what it can't check.
+
+Every link also ends in a short check sum. If a link was cut short, or edited without a new check sum, the page doesn't open it and says that it is incomplete or was changed. Anyone can make a new check sum.
 
 **Paying straight from an ordinary wallet is switched off.** We built it and tested it on a local copy of BNB Chain, and its code and tests are in this repository ([`src/walletPayment.ts`](src/walletPayment.ts), [`test/wallet-payment.test.ts`](test/wallet-payment.test.ts)). It is off, and its code is not in the published page, because it would take real money, has never carried a real payment, and we have not asked AnomaPay's makers for permission.
 
@@ -67,7 +71,7 @@ It should say `Private payment confirmed in block 142012152`.
 - **Practice payment.** AnomaPay's own SDK runs in your browser. It creates the accounts, builds the payment and the change, and signs them, and the finished payment is checked again from its raw form. The Pay button runs the code we wrote for real payments (`src/payment.ts`), connected to a demo service (`src/backend.ts`) that sends nothing.
 - **Payment in AnomaPay's app.** From your address the page writes AnomaPay's own request link ([`src/requestLink.ts`](src/requestLink.ts)). The format is not documented: we read it from AnomaPay's public web app and tried it there on 30 December 2026 with a made-up account, up to the log-in. The copy steps are still there in case it changes.
 - **Check on BNB Chain.** The page reads AnomaPay's contract events in a transaction. It tells a private payment from a deposit or withdrawal, which are public.
-- **Receipt.** The page recomputes the payment code from the amount, the currency and the account ([`src/paymentReceipt.ts`](src/paymentReceipt.ts)). [What that can and can't show](#paying-an-invoice).
+- **Receipt.** The page recomputes the payment code from the amount, the currency and three of the four keys in the account address ([`src/paymentReceipt.ts`](src/paymentReceipt.ts)). [What that can and can't show](#paying-an-invoice).
 
 ## What is real and what is not
 
