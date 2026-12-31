@@ -21,7 +21,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { buildRequestLink, createPersonaIdentity, initAnomaArmNode, readRequestLink } from '../dist/node.js';
+import { Resource, calculateLabelRef, decodePayAddress, encodePayAddress } from '@anomaorg/anoma-app-sdk';
+import { toBase64 } from '@anomaorg/anoma-app-sdk/primitives';
+import { BSC_ANOMA_ERC20_FORWARDER, BSC_TOKENS, accountSeal, buildRequestLink, createPersonaIdentity, initAnomaArmNode, readRequestLink } from '../dist/node.js';
 import { openFork } from '../test/helpers/fork.mjs';
 
 const playwright = createRequire(import.meta.url)('playwright');
@@ -74,6 +76,14 @@ function writeLink(base, route, value) {
   let h = 0x811c9dc5;
   for (let i = 0; i < body.length; i++) { h ^= body.charCodeAt(i); h = Math.imul(h, 0x01000193); }
   return `${base}#${route}=${body}.${(h >>> 0).toString(36)}`;
+}
+
+/** The same receipt for 777 USDT to somebody else, with a new code made to fit. Everything this needs is in the receipt link. */
+function forge(receipt) {
+  const labelRef = toBase64(new Uint8Array(calculateLabelRef(BSC_ANOMA_ERC20_FORWARDER, BSC_TOKENS.USDT.address).toBytes()));
+  const opening = { ...receipt.opening, labelRef, ...accountSeal(SOMEONE) };
+  const code = Resource.decode({ ...opening, isEphemeral: false, quantity: 777n * 10n ** 18n }).commitment().toHex();
+  return { ...receipt, amount: '777', currency: 'USDT', paidTo: SOMEONE, code, opening };
 }
 
 /** The freelancer's own words. The page makes no real invoice with the example's names in it. */
@@ -336,7 +346,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
         const text = await r.locator('main section').innerText();
         assert.ok(!/(hasn’t|has not|wasn’t|was not) (been )?(changed|edited)|original receipt|genuine/i.test(text), `claims too much: ${text}`);
         assert.equal(await r.getByTestId('receipt-limits').count(), limits ? 1 : 0);
-        if (limits) assert.equal(await r.getByTestId('receipt-limits').innerText(), `What it can’t check. ${limits} on this receipt could have been changed. Someone who changes the amount and also makes a new code to fit isn’t caught either.`);
+        if (limits) assert.equal(await r.getByTestId('receipt-limits').innerText(), `What it can’t check. ${limits} on this receipt could have been changed. One part of the account address isn’t in the code, so a change there isn’t noticed. Someone who also makes a new code to fit can change the amount, the currency and the account without being caught.`);
         assert.match(text, /No money moved, so this doesn’t show that anyone was paid/);
       };
       await says(FITS, 'The invoice number and the date');
@@ -359,10 +369,25 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await r.getByText('What doesn’t fit: the amount or the payment code. Ask for the original link.').waitFor();
       if (SHOTS) await r.screenshot({ path: path.join(SHOTS, `${prefix}-7-receipt-changed.png`) });
       await r.close();
+      // Two changes that still fit. The page's own words cover both: a part of the account that isn't in the code, and a new code
+      const was = readLink(receipt);
+      const paidTo = encodePayAddress({ ...decodePayAddress(was.paidTo), discoveryPublicKey: decodePayAddress(SOMEONE).discoveryPublicKey });
+      assert.notEqual(paidTo.slice(-6), was.paidTo.slice(-6));
+      for (const [change, printed] of [[{ ...was, paidTo }, paidTo.slice(-6)], [forge(was), '777.00 USDT']]) {
+        r = await open(writeLink(base, 'receipt', change));
+        await says(FITS, 'The invoice number and the date');
+        assert.ok((await r.getByTestId('paper').innerText()).includes(printed));
+        await r.close();
+      }
+      // The same edit by hand, with the old check sum left at the end of the link: the page doesn't open it
+      const oldSum = receipt.split('.').at(-1);
+      r = await open(writeLink(base, 'receipt', { ...was, amount: '9200' }).replace(/[^.]+$/, oldSum));
+      await r.getByRole('heading', { name: 'This receipt link is incomplete or was changed' }).waitFor();
+      await r.close();
 
       // A link cut short in a chat app
       r = await open(link.slice(0, -40));
-      await r.getByRole('heading', { name: 'This invoice link is incomplete' }).waitFor();
+      await r.getByRole('heading', { name: 'This invoice link is incomplete or was changed' }).waitFor();
       if (SHOTS) await r.screenshot({ path: path.join(SHOTS, `${prefix}-8-broken-link.png`) });
       await r.close();
 
@@ -652,7 +677,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       assert.match(paid, /This invoice was paid/);
       assert.match(paid, /3\.25 USDC reached the account on this receipt/);
       assert.ok(paid.includes(PAYEE.slice(0, 10)) && paid.includes(PAYEE.slice(-10)) && paid.includes(`the invoice you made for ${OWN.client}`));
-      assert.match(paid, /What it can’t check\. The date on this receipt could have been changed\./);
+      assert.match(paid, /What it can’t check\. The date on this receipt could have been changed\. One part of the account address isn’t in the code, so a change there isn’t noticed\.$/m);
       await plain(page, 'paid receipt'); await shot(page, '11-receipt-paid');
       await page.close();
 
@@ -789,7 +814,7 @@ for (const kind of BROWSERS) for (const [name, viewport] of [['desktop', { width
       await context.unroute('**/*.wasm');
       for (const payTo of [{ kind: 'link', url: 'https://anomapay.app.example.com/personal/pay/abc' }, { kind: 'wallet', address: PAYEE }]) {
         const p = await open(writeLink(base, 'pay', { ...invoice, payTo }));
-        await p.getByRole('heading', { name: 'This invoice link is incomplete' }).waitFor();
+        await p.getByRole('heading', { name: 'This invoice link is incomplete or was changed' }).waitFor();
         await p.close();
       }
 

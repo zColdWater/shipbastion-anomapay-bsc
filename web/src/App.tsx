@@ -40,7 +40,7 @@ function readRoute(hash: string): Route {
       if (invoice) return { page: page as 'send' | 'pay', invoice };
     }
   } catch {
-    // A link that was cut short or altered ends up on the page below.
+    // A link that was cut short, or altered without a new check sum, ends up on the page below.
   }
   return { page: 'broken', what: page === 'receipt' ? 'receipt' : 'invoice' };
 }
@@ -177,7 +177,7 @@ export function App() {
           )}
           {route.page === 'broken' && (
             <div className="message">
-              <h1 tabIndex={-1}>This {route.what} link is incomplete</h1>
+              <h1 tabIndex={-1}>This {route.what} link is incomplete or was changed</h1>
               <p className="lede">
                 Some apps cut long links short. Go back to the message, copy the whole link and open it again. If that
                 doesn’t work, ask the sender for a new one.

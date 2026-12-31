@@ -56,7 +56,7 @@ export const EMPTY_DRAFT: InvoiceDraft = {
   payTarget: '',
 };
 
-/** Clearly invented names, used only when someone asks for an example. */
+/** Clearly invented names. The page and its form start with them, and a real invoice may not carry them. */
 export const EXAMPLE_DRAFT: InvoiceDraft = {
   from: 'Sample Studio',
   client: 'Example Client Ltd',

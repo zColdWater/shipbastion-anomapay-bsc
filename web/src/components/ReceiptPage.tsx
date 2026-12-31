@@ -72,15 +72,16 @@ export function ReceiptPage({ receipt: r }: { receipt: Receipt }) {
         )}
         {good && !found && (
           <p className="lede">
-            This page worked the payment code out again from the amount, the currency and the account in this link, and got
-            the same code.
+            This page worked the payment code out again from the amount, the currency and most of the account address in
+            this link, and got the same code.
           </p>
         )}
         {PAY_FROM_WALLET && good && r.chain && <OnChain receipt={r} found={found} onFound={setFound} />}
         {good && (
           <p className="notice" data-testid="receipt-limits">
-            <strong>What it can’t check.</strong> {listed(uncheckedOn(r, paid))} on this receipt could have been changed.
-            {!found && ' Someone who changes the amount and also makes a new code to fit isn’t caught either.'}
+            <strong>What it can’t check.</strong> {listed(uncheckedOn(r, paid))} on this receipt could have been changed. One
+            part of the account address isn’t in the code, so a change there isn’t noticed.
+            {!found && ' Someone who also makes a new code to fit can change the amount, the currency and the account without being caught.'}
           </p>
         )}
         {!r.chain && (
